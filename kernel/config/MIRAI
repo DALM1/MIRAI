@@ -1084,3 +1084,36 @@ nooptions	FIB_ALGO
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nodevice	xz
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 43 — 2026-12-12 : extension temps-réel POSIX P1003.1B
+# orpheline (_KPOSIX_PRIORITY_SCHEDULING, héritée de std.arm64)
+# ---------------------------------------------------------------------------
+# `options _KPOSIX_PRIORITY_SCHEDULING` (source `std.arm64:55`, déclaration
+# `conf/options:255` → `opt_posix.h`) active les « POSIX P1003.1B real-time
+# extensions » : la planification souple temps-réel exposée par l'API
+# `sched_setparam`/`sched_setscheduler`/`sched_yield`/… L'option ne pilote que
+# deux fichiers, tous deux propres :
+#   - `kern/ksched.c` (`optional _kposix_priority_scheduling`, `conf/files:3821`)
+#     — implémentation souple temps-réel bâtie sur `rtprio` ; son retrait ôte
+#     `ksched.o` du lien (et le nœud `kern.features.kposix_priority_scheduling`) ;
+#   - `kern/p1003_1b.c` (`standard`, `conf/files:3909`) — bascule sur sa branche
+#     `#if !defined(…)` (stubs) au lieu du `#else` (implémentation réelle
+#     appelant `ksched_*`). Le fichier est **toujours compilé** : la table d'appels
+#     `sched_*` et le `SYSINIT(p31b)` restent en place, les fonctions renvoient
+#     simplement `ENOSYS` (via `syscall_not_present`). Aucune rupture d'ABI.
+# Vérifié (`grep` sur `releng/15.1`) : la macro n'apparaît QUE dans `opt_posix`,
+# `sys/sys/posix4.h` (bloc KSCHED, sans autre consommateur que `p1003_1b.c`) et
+# `p1003_1b.c`. Les occurrences `KQ_TASKSCHED` de `kern_event.c`/`eventvar.h`
+# sont sans rapport. Les timers POSIX (`ktimer_*`, `kern_time.c`) et les
+# sémaphores/mqueues (`uipc_sem.c`/`uipc_mqueue.c`, options distinctes) ne
+# dépendent pas de cette option et restent intacts.
+# Aligné sur le principe 5 du projet (« rien de temps-réel critique dans la BEAM
+# standard ») : ni la supervision BEAM, ni le bureau n'utilisent la
+# planification temps-réel POSIX. NE SONT PAS touchés : `rtprio` (syscall
+# distinct, `kern_resource.c`), le planificateur de threads de base (`sched_*`
+# noyau, `kern_switch.c`/`sched_ule.c`), ZFS, la pile réseau, ni le mécanisme de
+# récupération. Repli : `bectl activate avant-soustraction-posix-sched`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	_KPOSIX_PRIORITY_SCHEDULING

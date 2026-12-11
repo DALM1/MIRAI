@@ -245,6 +245,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 40 | 2026-12-12 | Couche de compatibilité Linux (LinuxKPI) orpheline (`COMPAT_LINUXKPI`) | 9 413 280 o | 9 102 288 o | −310 992 o (−3,30 %) | propre, aucun consommateur compilé (`virtio_gpu` natif, ZFS autonome) ; ≈30 objets en moins |
 | 41 | 2026-12-12 | Routage avancé inutilisé : multipath + FIB modulaire (`ROUTE_MPATH`, `FIB_ALGO`) | 9 102 288 o | 9 084 488 o | −17 800 o (−0,196 %) | propre, pile de routage de base, `INET`/`INET6` et route par défaut intactes |
 | 42 | 2026-12-12 | Décompression XZ intégrée orpheline, héritée de la plateforme Azure (`device xz`) | 9 084 488 o | 9 077 504 o | −6 984 o (−0,077 %) | propre, chargeur (XZ) et OpenZFS (LZ4/ZSTD) intacts |
+| 43 | 2026-12-12 | Extension temps-réel POSIX P1003.1B orpheline (`_KPOSIX_PRIORITY_SCHEDULING`) | 9 077 504 o | 9 076 288 o | −1 216 o (−0,013 %) | propre, stubs `ENOSYS` en repli, ABI `sched_*` intacte ; aligné principe 5 |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -808,6 +809,36 @@ compilé n'appelle `xz_dec_*`/`XZ_DEC*`. Effet mesuré : **−6 984 o (−0,077 
 LZ4/ZSTD/gzip propres) et `gzio`/`ZSTDIO` (décompression gzip/zstd du noyau lui-même). Le
 boot environment `avant-soustraction-xz` et le `GENERIC` packagé permettent le retour
 arrière.
+
+### Passe 43 — extension temps-réel POSIX P1003.1B orpheline (`_KPOSIX_PRIORITY_SCHEDULING`)
+
+Passe 43 : retrait de **`_KPOSIX_PRIORITY_SCHEDULING`**, qui active les « POSIX
+P1003.1B real-time extensions » (source `std.arm64:55`, déclaration `conf/options:255`
+→ `opt_posix.h`). L'option ne pilote que deux fichiers, tous deux propres :
+
+- `kern/ksched.c` (`optional _kposix_priority_scheduling`, `conf/files:3821`) —
+  implémentation souple temps-réel bâtie sur `rtprio` ; son retrait ôte `ksched.o` du
+  lien et supprime le nœud `kern.features.kposix_priority_scheduling` ;
+- `kern/p1003_1b.c` (`standard`, `conf/files:3909`) — bascule sur sa branche
+  `#if !defined(…)` (stubs) au lieu du `#else` (implémentation réelle appelant
+  `ksched_*`). Le fichier **reste compilé** : la table d'appels `sched_*` et le
+  `SYSINIT(p31b)` demeurent, les fonctions renvoient simplement `ENOSYS` (via
+  `syscall_not_present`). Aucune rupture d'ABI.
+
+Vérifié par `grep` sur `releng/15.1` : la macro n'apparaît **que** dans `opt_posix`,
+`sys/sys/posix4.h` (bloc KSCHED, sans autre consommateur que `p1003_1b.c`) et
+`p1003_1b.c` ; les occurrences `KQ_TASKSCHED` de `kern_event.c`/`eventvar.h` sont sans
+rapport. Effet mesuré : **−1 216 o (−0,013 %)** — gain modeste, `ksched.c` n'étant
+qu'une fine surcouche sur `rtprio` (l'essentiel des ~68 Ko de `ksched.o` est du debug
+DWARF). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`,
+11 points de montage ZFS, option absente de `config -x`, 58 → 57 `options`). Ce retrait
+est aligné sur le **principe 5** du projet (« rien de temps-réel critique dans la BEAM
+standard ») : ni la supervision BEAM, ni le bureau n'utilisent la planification
+temps-réel POSIX. NE SONT PAS touchés : `rtprio` (syscall distinct, `kern_resource.c`),
+le planificateur de threads de base (`sched_*` noyau, `kern_switch.c`/`sched_ule.c`),
+les timers POSIX (`ktimer_*`, `kern_time.c`) et les sémaphores/mqueues
+(`uipc_sem.c`/`uipc_mqueue.c`, options distinctes). Le boot environment
+`avant-soustraction-posix-sched` et le `GENERIC` packagé permettent le retour arrière.
 
 ### Éléments examinés mais non retenus
 
