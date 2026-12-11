@@ -246,6 +246,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 41 | 2026-12-12 | Routage avancé inutilisé : multipath + FIB modulaire (`ROUTE_MPATH`, `FIB_ALGO`) | 9 102 288 o | 9 084 488 o | −17 800 o (−0,196 %) | propre, pile de routage de base, `INET`/`INET6` et route par défaut intactes |
 | 42 | 2026-12-12 | Décompression XZ intégrée orpheline, héritée de la plateforme Azure (`device xz`) | 9 084 488 o | 9 077 504 o | −6 984 o (−0,077 %) | propre, chargeur (XZ) et OpenZFS (LZ4/ZSTD) intacts |
 | 43 | 2026-12-12 | Extension temps-réel POSIX P1003.1B orpheline (`_KPOSIX_PRIORITY_SCHEDULING`) | 9 077 504 o | 9 076 288 o | −1 216 o (−0,013 %) | propre, stubs `ENOSYS` en repli, ABI `sched_*` intacte ; aligné principe 5 |
+| 44 | 2026-12-12 | Pseudo-interface réseau 802.1Q absente de la cible (`device vlan`) | 9 076 288 o | 9 008 016 o | −68 272 o (−0,752 %) | propre, événements `vlan_config`/`vlan_unconfig` jamais déclenchés ; `vtnet0` intact |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -839,6 +840,32 @@ le planificateur de threads de base (`sched_*` noyau, `kern_switch.c`/`sched_ule
 les timers POSIX (`ktimer_*`, `kern_time.c`) et les sémaphores/mqueues
 (`uipc_sem.c`/`uipc_mqueue.c`, options distinctes). Le boot environment
 `avant-soustraction-posix-sched` et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 44 — pseudo-interface réseau 802.1Q absente de la cible (`device vlan`)
+
+Passe 44 : retrait de **`device vlan`** (source `std.dev:59`, fichier `net/if_vlan.c`
+— `conf/files:4219` `optional vlan`, 2 602 lignes), la **pseudo-interface 802.1Q** (et
+QinQ) qui découpe une interface physique en sous-interfaces par identifiant de VLAN avec
+commutation matérielle optionnelle (`IFCAP_VLAN_HW*`). La cible ne s'en sert pas : elle
+ne dispose que d'un NIC virtio-net (`vtnet0`) et d'une seule adresse, sans hiérarchie de
+VLAN.
+
+Vérifié par `grep` sur `releng/15.1` : **aucun** fichier compilé n'appelle un symbole
+défini par `net/if_vlan.c`. Les seuls points de contact sont les **événements**
+`vlan_config`/`vlan_unconfig`, déjà **déclarés** dans `net/if_vlan_var.h` (≈171-172) :
+`iflib.c` (`iflib_vlan_register`) et `if_vtnet.c` (`vtnet_register_vlan`) continuent de
+s'y enregistrer ; sans `if_vlan.c`, l'événement n'est simplement **jamais déclenché**
+(aucune interface VLAN à configurer), sans erreur de lien. Le reste des références
+(`VLAN_CAPABILITIES`, `IFCAP_VLAN_*`, `M_VLANTAG`, `ETHER_VLAN_ENCAP_LEN`) sont des
+**macros** d'en-tête, et les filtres VLAN matériels de `vtnet` sont indépendants du
+pseudo-pilote.
+
+Effet mesuré : **−68 272 o (−0,752 %)** (`text` −15 012 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, **`vtnet0` conserve son adresse IPv4**,
+11 points de montage ZFS, `device vlan` absent de `config -x`, 40 → 39 `device`). NE
+SONT PAS touchés : `vtnet`/`iflib`, `if_bridge`/`if_lagg` (non compilés), la pile
+`ethersubr` (qui gère déjà les trames étiquetées via `M_VLANTAG`). Le boot environment
+`avant-soustraction-vlan` et le `GENERIC` packagé permettent le retour arrière.
 
 ### Éléments examinés mais non retenus
 

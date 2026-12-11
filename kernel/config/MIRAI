@@ -1117,3 +1117,31 @@ nodevice	xz
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	_KPOSIX_PRIORITY_SCHEDULING
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 44 — 2026-12-12 : interfaces réseau virtuelles 802.1Q
+# absentes de la cible (device vlan, héritée de std.dev)
+# ---------------------------------------------------------------------------
+# `device vlan` (source `std.dev:59`, fichier `net/if_vlan.c` — `conf/files:4219`
+# `optional vlan`, 2 602 lignes) fournit la **pseudo-interface 802.1Q** (et
+# QinQ) : découpe une interface physique en sous-interfaces par identifiant de
+# VLAN, avec commutation matérielle optionnelle (`IFCAP_VLAN_HW*`). La cible ne
+# s'en sert pas : elle ne dispose que d'un NIC virtio-net (`vtnet0`) et d'une
+# seule adresse, sans hiérarchie de VLAN.
+# Vérifié (`releng/15.1`) : aucun fichier compilé n'appelle un symbole défini par
+# `net/if_vlan.c`. Les seuls points de contact sont :
+#   - les **événements** `vlan_config`/`vlan_unconfig`, déjà **déclarés** dans
+#     `net/if_vlan_var.h` (≈171-172) — `iflib.c` (`iflib_vlan_register`) et
+#     `if_vtnet.c` (`vtnet_register_vlan`) continuent de s'y enregistrer ; sans
+#     `if_vlan.c`, l'événement n'est simplement **jamais déclenché** (aucune
+#     interface VLAN à configurer), sans erreur de lien ;
+#   - des **macros** de `net/if_vlan_var.h`/`net/if.h` (`VLAN_CAPABILITIES`,
+#     `IFCAP_VLAN_*`, `M_VLANTAG`, `ETHER_VLAN_ENCAP_LEN`) et les filtres VLAN
+#     matériels de `vtnet` (indépendants du pseudo-pilote).
+# NE SONT PAS touchés : `vtnet`/`iflib` (le NIC virtio reste pleinement
+# fonctionnel), `if_bridge`/`if_lagg` (non compilés), la pile `ethersubr` (qui
+# gère déjà les trames étiquetées via `M_VLANTAG`), ni la récupération. Repli :
+# `bectl activate avant-soustraction-vlan`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	vlan
