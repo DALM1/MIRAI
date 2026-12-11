@@ -1172,3 +1172,32 @@ nodevice	vlan
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nodevice	armv8_rng
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 46 — 2026-12-12 : schéma de partitionnement hérité
+# « disklabel BSD » non utilisé par la cible (nooptions GEOM_PART_BSD)
+# ---------------------------------------------------------------------------
+# `options GEOM_PART_BSD` (héritée de `DEFAULTS:11`, déclaration
+# `conf/options:128` → `opt_geom.h`) compile le **schéma de partitionnement
+# disklabel BSD** (`geom/part/g_part_bsd.c`, `optional geom_part_bsd`, plus son
+# encodeur `geom/geom_bsd_enc.c`, `conf/files:3739`/`:3705`) : l'ancien format de
+# table de partitions FreeBSD, antérieur à GPT. La cible n'utilise **que GPT** :
+# `gpart show` ne montre qu'une table `GPT` (`efi`, `freebsd-swap`,
+# `freebsd-zfs`), la racine est ZFS (`zroot/ROOT/default`) et la seule autre
+# partition montée est la FAT EFI (`/dev/gpt/efiboot0`, `msdosfs`). Aucun disque
+# à disklabel n'est présent.
+# Vérifié (`releng/15.1`) : les schémas de partitionnement **s'auto-enregistrent**
+# (`G_PART_SCHEME_DECLARE` → `g_part_register`), il n'existe donc **aucun appel
+# direct** aux symboles de `g_part_bsd.c` : retirer le schéma ôte simplement
+# `g_part_bsd.c`/`geom_bsd_enc.c` du lien et son `SYSINIT`
+# (`g_part_bsdmodule_sys_init`). Les autres utilisateurs d'`opt_geom.h`
+# (`geom_disk.c`, `g_label.c`, `g_uzip.c`, `g_part_ebr.c`) ne dépendent pas de
+# `GEOM_PART_BSD`.
+# NE SONT PAS touchés : `GEOM_PART_GPT` (le découpage réel de la cible) et
+# `GEOM_PART_MBR` (conservé pour la lecture de supports amovibles au format DOS,
+# utile au diagnostic et à la récupération), `GEOM_LABEL` (alias `/dev/gpt/*`),
+# ZFS, la pile bloc (`GEOM`) de base, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-disklabel-bsd`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	GEOM_PART_BSD

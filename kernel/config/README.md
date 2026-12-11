@@ -248,6 +248,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 43 | 2026-12-12 | Extension temps-réel POSIX P1003.1B orpheline (`_KPOSIX_PRIORITY_SCHEDULING`) | 9 077 504 o | 9 076 288 o | −1 216 o (−0,013 %) | propre, stubs `ENOSYS` en repli, ABI `sched_*` intacte ; aligné principe 5 |
 | 44 | 2026-12-12 | Pseudo-interface réseau 802.1Q absente de la cible (`device vlan`) | 9 076 288 o | 9 008 016 o | −68 272 o (−0,752 %) | propre, événements `vlan_config`/`vlan_unconfig` jamais déclenchés ; `vtnet0` intact |
 | 45 | 2026-12-12 | Générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible (`device armv8_rng`) | 9 008 016 o | 9 007 128 o | −888 o (−0,010 %) | propre, pilote absent du lien (`random_armv8_rndr`/`rndr_mod`), aléa intact (`vtrnd0` + `trng_smccc`) |
+| 46 | 2026-12-12 | Schéma de partitionnement hérité « disklabel BSD » non utilisé par la cible (`GEOM_PART_BSD`) | 9 007 128 o | 9 004 936 o | −2 192 o (−0,024 %) | propre, schéma GPT intact (`gpart show`), symboles `g_part_bsd` hors du lien |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -897,6 +898,38 @@ et la source logicielle Fortuna/`prng`. NE SONT PAS touchés : le cadre aléatoi
 AES-CBC/XTS/GCM, requis par ZFS), `virtio-rng`, ni la récupération. Le boot environment
 `avant-soustraction-armv8-rng` et le `GENERIC` packagé permettent le retour arrière.
 
+### Passe 46 — schéma de partitionnement hérité « disklabel BSD » non utilisé par la cible (`GEOM_PART_BSD`)
+
+Passe 46 : retrait de **`options GEOM_PART_BSD`** (héritée de `DEFAULTS:11`,
+déclaration `conf/options:128` → `opt_geom.h`), qui compile le **schéma de
+partitionnement disklabel BSD** — l'ancien format de table de partitions FreeBSD,
+antérieur à GPT : `geom/part/g_part_bsd.c` (`optional geom_part_bsd`,
+`conf/files:3739`) et son encodeur `geom/geom_bsd_enc.c` (`conf/files:3705`).
+
+La cible n'utilise **que GPT** : `gpart show` ne présente qu'une table `GPT`
+(`efi`, `freebsd-swap`, `freebsd-zfs`), la racine est ZFS (`zroot/ROOT/default`) et la
+seule autre partition montée est la FAT EFI (`/dev/gpt/efiboot0`, `msdosfs`). Aucun
+disque à disklabel n'est présent.
+
+Vérifié par `grep` sur `releng/15.1` : les schémas de partitionnement
+**s'auto-enregistrent** (`G_PART_SCHEME_DECLARE` → `g_part_register` dans
+`geom/part/g_part.c`), il n'existe donc **aucun appel direct** aux symboles de
+`g_part_bsd.c`. Le retrait ôte `g_part_bsd.c`/`geom_bsd_enc.c` du lien ainsi que son
+`SYSINIT` (`g_part_bsdmodule_sys_init`) ; les autres utilisateurs d'`opt_geom.h`
+(`geom_disk.c`, `g_label.c`, `g_uzip.c`, `g_part_ebr.c`) ne dépendent pas de
+`GEOM_PART_BSD`.
+
+Effet mesuré : **−2 192 o (−0,024 %)** (`text` −4 774 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, `vtnet0` conserve son adresse IPv4,
+11 points de montage ZFS, `GEOM_PART_BSD` absent de `config -x`, 57 → 56 `options`,
+symboles `g_part_bsd` hors du noyau, `gpart show`/`gpart list` toujours fonctionnels —
+schéma `GPT`). NE SONT PAS touchés : `GEOM_PART_GPT` (le découpage réel de la cible),
+`GEOM_PART_MBR` (conservé pour la lecture de supports amovibles au format DOS, utile
+au diagnostic et à la récupération), `GEOM_LABEL` (alias `/dev/gpt/*`), ZFS, la pile
+bloc (`GEOM`) de base, ni le mécanisme de récupération. Le boot environment
+`avant-soustraction-disklabel-bsd` et le `GENERIC` packagé permettent le retour
+arrière.
+
 ### Éléments examinés mais non retenus
 
 Certaines familles repérées comme candidates ont été **écartées** après vérification des
@@ -969,3 +1002,12 @@ casserait soit le lien, soit une fonction nécessaire — elles **restent** donc
   `nooptions` serait donc **sans effet binaire mesurable** (les en-têtes générés
   `opt_nvme.h`/`opt_scsi.h` ne sont plus inclus par aucun fichier compilé) : le gain
   serait nul, ces options sont laissées telles quelles.
+- **`GZIO`** (backend gzip du compresseur interne) — examiné en 2026-12-12 (passe 46) :
+  `kern/subr_compressor.c` (fichier `standard`) ne compile le codec `gzip_methods` que
+  sous `#ifdef GZIO`, et ses seuls consommateurs compilés (`kern_shutdown.c`,
+  `kern_ucoredump.c`) s'en servent pour les **dumps** — le noyau est configuré pour
+  compresser ses vidages en gzip (`kern.kerneldump_gzlevel = 6`, `kern_shutdown.c` →
+  `compressor_init(…, COMPRESS_GZIP, …)`). Retirer `GZIO` priverait les dumps de leur
+  format par défaut, ce que le principe 5 (mécanisme de récupération intouchable)
+  proscrit : l'option reste. `ZSTDIO` est quant à lui requis par **OpenZFS**
+  (`zfs_zstd.c`) et reste également.
