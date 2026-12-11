@@ -126,7 +126,7 @@ mix test        # compilation (zéro avertissement) + tests
 
 Phase 0 close — socle de développement opérationnel (VM FreeBSD 15.1 aarch64,
 toolchains, `clean-baseline`). Phase 1 en cours — kernel `MIRAI` (socle de diagnostic et
-de mesure validé en boot réel : `DDB`, `DTrace`, `vmstat` ; quarante et une passes
+de mesure validé en boot réel : `DDB`, `DTrace`, `vmstat` ; quarante-deux passes
 soustractives
 menées, boots propres : instrumentation (`USB_DEBUG`, `HID_DEBUG`), pilotes isolés
 (`em`, `axa`), 19 pilotes réseau filaire non-virtio, le support des plateformes SoC
@@ -140,9 +140,9 @@ virtualisation de la pile réseau (VIMAGE), l'IPC System V, les grappes RAID log
 noyau, la comptabilité de ressources des prisons, l'audit de sécurité, le cadre MAC,
 `procfs`, les fonctions UFS optionnelles, les framebuffers non utilisés, le framework
 `iflib` orphelin, le bus I2C embarqué, les modes d'amorçage alternatifs, le framework
-d'extensibilité TCP `TCP_HHOOK`, le support NUMA inerte, le vidage mémoire chiffré `EKCD`, la discipline PPS `PPS_SYNC`, les chaînes de messages d'erreur étendus, le cadre `stack(9)`, la limitation de débit TX TCP `RATELIMIT`, le contournement d'errata CPU Cavium ThunderX `THUNDERX_PASS_1_1_ERRATA`, la couche de compatibilité Linux orpheline `COMPAT_LINUXKPI` puis le routage avancé inutilisé `ROUTE_MPATH`/`FIB_ALGO`,
+d'extensibilité TCP `TCP_HHOOK`, le support NUMA inerte, le vidage mémoire chiffré `EKCD`, la discipline PPS `PPS_SYNC`, les chaînes de messages d'erreur étendus, le cadre `stack(9)`, la limitation de débit TX TCP `RATELIMIT`, le contournement d'errata CPU Cavium ThunderX `THUNDERX_PASS_1_1_ERRATA`, la couche de compatibilité Linux orpheline `COMPAT_LINUXKPI`, le routage avancé inutilisé `ROUTE_MPATH`/`FIB_ALGO` puis la décompression XZ orpheline `device xz`,
 noyau
-ramené de 18 590 360 à 9 084 488 o, soit −9 505 872 o / −51,1 %). Phase 2 avancée — orchestration
+ramené de 18 590 360 à 9 077 504 o, soit −9 512 856 o / −51,2 %). Phase 2 avancée — orchestration
 BEAM dans
 `runtime/beam/`, identités et permissions par service figées (ADR-0008). Voir
 [ARCHITECTURE.md](documentation/architecture/ARCHITECTURE.md) et

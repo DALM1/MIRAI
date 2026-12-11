@@ -244,6 +244,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 39 | 2026-12-12 | Contournements d'errata du CPU Cavium ThunderX, plateforme absente (`THUNDERX_PASS_1_1_ERRATA`) | 9 413 272 o | 9 413 280 o | +8 o (0,000 %) | propre, impact **taille neutre** (code mort) ; chemin d'interruption GICv3 allégé |
 | 40 | 2026-12-12 | Couche de compatibilité Linux (LinuxKPI) orpheline (`COMPAT_LINUXKPI`) | 9 413 280 o | 9 102 288 o | −310 992 o (−3,30 %) | propre, aucun consommateur compilé (`virtio_gpu` natif, ZFS autonome) ; ≈30 objets en moins |
 | 41 | 2026-12-12 | Routage avancé inutilisé : multipath + FIB modulaire (`ROUTE_MPATH`, `FIB_ALGO`) | 9 102 288 o | 9 084 488 o | −17 800 o (−0,196 %) | propre, pile de routage de base, `INET`/`INET6` et route par défaut intactes |
+| 42 | 2026-12-12 | Décompression XZ intégrée orpheline, héritée de la plateforme Azure (`device xz`) | 9 084 488 o | 9 077 504 o | −6 984 o (−0,077 %) | propre, chargeur (XZ) et OpenZFS (LZ4/ZSTD) intacts |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -750,7 +751,7 @@ l'infrastructure commune des **pilotes Linux portés** (DRM, Wi-Fi `iwlwifi`/`rt
 `RATELIMIT` (passe 38). La cible n'en héberge **aucun** consommateur : aucun pilote DRM
 n'est compilé (la couche graphique externe `drm-kmod` n'appartient pas au noyau de base),
 les pilotes Wi-Fi Linux sont `optional … wlan` et la famille 802.11 a été retirée
-(passe 21), `mlx5`/`mlxfw` ont été retirés avec les NIC filaires non-virtio (passe 8), et
+(passe 21), `mlx5`/`mlxfw` ont été retirés avec les NIC filaires non-virtio (passe 5), et
 `dev/iicbus/*`/`dev/backlight/*` (déclarés `… | compat_linuxkpi`) ne sont plus compilés
 (`iicbus` retiré en passe 30, `backlight` absent). Vérifié sur les sources `releng/15.1` :
 **aucun** fichier compilé n'inclut un en-tête LinuxKPI (`grep -rl "#include <linuxkpi/"`
@@ -788,6 +789,24 @@ multipath ; `nhgrp_dump_sysctl` → `ENOTSUP`), et la recherche de route de repl
 touchés : la pile de routage de base (`net/route.c`, `net/route/route_ctl.c`, le RIB),
 `INET`/`INET6`, `vtnet`/`iflib`, le cache de routes, ni la récupération. Le boot
 environment `avant-soustraction-routage` et le `GENERIC` packagé permettent le retour
+arrière.
+
+### Passe 42 — décompression XZ intégrée orpheline (`device xz`)
+
+Passe 42 : retrait de **`device xz`**, un décodeur **XZ/LZMA2 embarqué dans le noyau**
+(`dev/xz/xz_mod.c` + `contrib/xz-embedded/…`, 6 fichiers), hérité de `std.azure:8` — comme
+`KERN_TLS` (passe 22), `RATELIMIT` (passe 38) et `COMPAT_LINUXKPI` (passe 40). Son
+interface `xz_dec_*` n'a que deux clients, tous deux absents de la cible :
+`dev/mlxfw/mlxfw_mfa2.c` (firmwares mlx5, retiré avec les NIC filaires non-virtio, passe 5)
+et `geom/uzip/g_uzip_lzma.c` (images UZIP, jamais compilé — l'option `geom_uzip` est
+absente de la configuration). Vérifié par `grep` sur `releng/15.1` : **aucun** autre fichier
+compilé n'appelle `xz_dec_*`/`XZ_DEC*`. Effet mesuré : **−6 984 o (−0,077 %)** — le décodeur
+`xz-embedded` étant optimisé pour l'empreinte, le gain reste modeste. Boot propre
+(`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage ZFS,
+`device xz` absent de `config -x`). NE SONT PAS touchés : la décompression XZ du
+**chargeur** (`loader.efi`, côté EFI, indépendante du noyau), OpenZFS (compressions
+LZ4/ZSTD/gzip propres) et `gzio`/`ZSTDIO` (décompression gzip/zstd du noyau lui-même). Le
+boot environment `avant-soustraction-xz` et le `GENERIC` packagé permettent le retour
 arrière.
 
 ### Éléments examinés mais non retenus

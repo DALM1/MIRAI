@@ -1006,7 +1006,7 @@ nooptions	THUNDERX_PASS_1_1_ERRATA
 #   - les pilotes Wi-Fi Linux (`iwlwifi`, `rtw88`/`rtw89`, `mt76`) sont
 #     `optional … wlan`, et la famille 802.11 a été retirée (passe 21) ;
 #   - `mlx5`/`mlxfw` (qui exigent `compat_linuxkpi`) ont été retirés avec les
-#     NIC filaires non-virtio (passe 8) ;
+#     NIC filaires non-virtio (passe 5) ;
 #   - `dev/iicbus/*` et `dev/backlight/*`, déclarés `… | compat_linuxkpi`, ne
 #     sont plus compilés (`iicbus` retiré en passe 30, `backlight` absent) : le
 #     `| compat_linuxkpi` ne sélectionne donc plus rien.
@@ -1062,3 +1062,25 @@ nooptions	COMPAT_LINUXKPI
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	ROUTE_MPATH
 nooptions	FIB_ALGO
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 42 — 2026-12-12 : décompression XZ intégrée orpheline
+# (device xz, héritée de std.azure)
+# ---------------------------------------------------------------------------
+# `device xz` (hérité de `std.azure:8`, comme `KERN_TLS`, `RATELIMIT` et
+# `COMPAT_LINUXKPI`) embarque un **décodeur XZ/LZMA2 dans le noyau**
+# (`dev/xz/xz_mod.c` + `contrib/xz-embedded/…`, 6 fichiers) et n'expose qu'une
+# interface `xz_dec_*` consommée par deux seuls clients, tous deux absents :
+#   - `dev/mlxfw/mlxfw_mfa2.c` — décompression des firmwares mlx5, retiré avec
+#     les NIC filaires non-virtio (passe 5) ;
+#   - `geom/uzip/g_uzip_lzma.c` — images disque compressées UZIP, jamais
+#     compilé (l'option `geom_uzip` est absente de la configuration).
+# Aucun autre fichier compilé n'appelle `xz_dec_*`/`XZ_DEC*` (vérifié par
+# `grep` sur `releng/15.1`). La décompression XZ du chargeur (`loader.efi`) est
+# **indépendante** du noyau et reste disponible. NE SONT PAS touchés : OpenZFS
+# (compressions LZ4/ZSTD/gzip propres), `gzio`/`ZSTDIO` (décompression gzip/
+# zstd du noyau lui-même), ni aucun pilote. Repli :
+# `bectl activate avant-soustraction-xz`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	xz
