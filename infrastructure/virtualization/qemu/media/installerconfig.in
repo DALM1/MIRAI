@@ -1,0 +1,111 @@
+# MIRAI — /etc/installerconfig (installation non-interactive FreeBSD 15.1 pkgbase)
+#
+# Format attendu par `bsdinstall script` :
+#   * tout ce qui précède la première ligne « #! » est le PRÉAMBULE,
+#     évalué (sourcé) dans l'environnement d'installation AVANT le
+#     partitionnement ;
+#   * tout ce qui suit la première ligne « #! » est le SCRIPT DE FIN
+#     D'INSTALLATION, copié dans le nouveau système puis exécuté via
+#     chroot après l'installation des paquets.
+#
+# Ce fichier est généré depuis installerconfig.in : les jetons
+# @MIRAI_*@ sont substitués à la construction de l'ISO.
+
+# --------------------------------------------------------------------------
+# PRÉAMBULE — environnement d'installation
+# --------------------------------------------------------------------------
+
+# Aucune boîte de dialogue : bsdinstall et zfsboot s'exécutent en aveugle.
+export nonInteractive=1
+
+# Nécessaire pour que « bsdinstall bootconfig » enregistre l'entrée de
+# démarrage UEFI (efibootmgr) du système installé. Sans cela, le firmware
+# EDK2 ne trouve aucune option de démarrage et retombe dans le Shell UEFI au
+# premier démarrage du disque.
+export BSDINSTALL_CONFIGCURRENT=yes
+
+# Le média disc1 embarque un dépôt pkgbase hors-ligne : on l'utilise
+# au lieu de pkgbase.freebsd.org (installation sans réseau).
+export BSDINSTALL_PKG_REPOS_DIR="/usr/freebsd-packages/repos/"
+
+# --- Disposition ZFS non-interactive -------------------------------------
+export ZFSBOOT_DISKS="vtbd0"
+export ZFSBOOT_POOL_NAME="zroot"
+export ZFSBOOT_VDEV_TYPE="stripe"
+export ZFSBOOT_PARTITION_SCHEME="GPT"
+export ZFSBOOT_BOOT_TYPE="UEFI"
+export ZFSBOOT_SWAP_SIZE="2g"
+
+# --- Composants pkgbase à installer (depuis le dépôt hors-ligne) ---------
+# « base » est obligatoire ; « src » fournit l'arbre des sources.
+export COMPONENTS="@MIRAI_COMPONENTS@"
+
+# --------------------------------------------------------------------------
+# SCRIPT DE FIN D'INSTALLATION — exécuté dans le nouveau système (chroot)
+# --------------------------------------------------------------------------
+#!/bin/sh
+set -u
+
+HOSTNAME="@MIRAI_HOSTNAME@"
+ADMIN="@MIRAI_ADMIN@"
+ROOTPW="@MIRAI_ROOT_PASSWORD@"
+PUBKEY="@MIRAI_SSH_PUBKEY@"
+
+log() { printf 'mirai-install: %s\n' "$*"; }
+
+log "configuration de base du système"
+
+# --- Identité -------------------------------------------------------------
+printf '%s\n' "$HOSTNAME" > /etc/hostname
+sysrc hostname="$HOSTNAME" >/dev/null
+
+# --- Services et réseau ---------------------------------------------------
+sysrc zfs_enable="YES" >/dev/null
+sysrc sshd_enable="YES" >/dev/null
+sysrc sshd_flags="-o PermitRootLogin=prohibit-password" >/dev/null
+sysrc ifconfig_DEFAULT="DHCP" >/dev/null
+sysrc dumpdev="AUTO" >/dev/null
+
+# --- Démarrage ------------------------------------------------------------
+# Sur arm64 la console par défaut est celle du firmware EFI (routée vers le
+# port série et vers la sortie vidéo par QEMU). Il ne faut donc PAS définir
+# console="comconsole" : ce pilote (port COM de type x86) est indisponible
+# sur cette plateforme et ferait échouer le démarrage du système installé.
+cat >>/boot/loader.conf <<'LOADERCONF'
+
+# MIRAI — démarrage
+autoboot_delay="3"
+LOADERCONF
+
+# --- Filet de sécurité de démarrage UEFI ----------------------------------
+# Si l'entrée de démarrage UEFI n'a pas pu être posée (firmware sans accès aux
+# variables NVRAM), le Shell UEFI exécute automatiquement /startup.nsh depuis
+# l'ESP : on y place l'amorçage du loader FreeBSD.
+if [ -d /boot/efi ]; then
+	printf 'fs0:\\EFI\\BOOT\\BOOTAA64.EFI\n' > /boot/efi/startup.nsh
+fi
+
+# --- Mot de passe root ----------------------------------------------------
+# pw -h 0 lit une ligne complète sur stdin : ne pas oublier le saut de ligne.
+printf '%s\n' "$ROOTPW" | pw mod user root -h 0
+
+# --- Clé SSH de root (connexion sans mot de passe) ------------------------
+install -d -m 700 /root/.ssh
+printf '%s\n' "$PUBKEY" > /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys
+
+# --- Compte administrateur ------------------------------------------------
+if ! pw usershow "$ADMIN" >/dev/null 2>&1; then
+	pw useradd "$ADMIN" -m -G wheel -s /bin/sh -c "MIRAI administrator"
+fi
+chmod 750 "/home/$ADMIN" 2>/dev/null || true
+install -d -m 700 -o "$ADMIN" -g "$ADMIN" "/home/$ADMIN/.ssh"
+printf '%s\n' "$PUBKEY" > "/home/$ADMIN/.ssh/authorized_keys"
+chmod 600 "/home/$ADMIN/.ssh/authorized_keys"
+chown "$ADMIN:$ADMIN" "/home/$ADMIN/.ssh/authorized_keys"
+
+log "fin de la configuration post-installation"
+
+# Marqueur de fin lu par mirai-vm.sh : la sortie de ce script est héritée de
+# bsdinstall, donc ce texte apparaît sur la console série de la VM.
+printf 'MIRAI-INSTALL-COMPLETE\n'

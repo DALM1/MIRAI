@@ -1,0 +1,833 @@
+# Configuration du kernel — principes et procédure
+
+## Fichiers
+
+| Fichier | Rôle |
+| --- | --- |
+| `MIRAI` | Configuration `KERNCONF` principale, dérivée de `GENERIC` |
+| `MIRAI_DEBUG` | Configuration de debug, dérivée de `MIRAI` avec instrumentation noyau |
+
+## Règles
+
+1. **Soustractif avant additif.** On retire d'abord ce qui est inutile à la cible, on
+   mesure, puis on ajoute. Un ajout sans mesure préalable n'est pas justifié.
+2. **Proximité avec l'amont.** La configuration reste lisible comme une dérive de
+   `GENERIC`. Un relecteur FreeBSD doit pouvoir comprendre chaque écart en quelques
+   secondes.
+3. **Un écart = une ligne documentée.** Chaque `nodevice` / `nooptions` / `options`
+   est justifié dans `MIRAI` avec l'impact observé.
+4. **Séparer debug et production.** L'instrumentation lourde (DDB interactif, KDB,
+   hooks DTrace) vit dans `MIRAI_DEBUG`, jamais dans la configuration de production.
+5. **Ne jamais casser le boot.** ZFS, réseau, mécanisme de récupération et scheduler
+   sont intouchables sans validation par un boot réel en VM.
+
+## Procédure de modification
+
+Prérequis : `/usr/src` sur `releng/15.1` (voir `phase0-provision.sh`,
+variable `MIRAI_FETCH_SRC=1`).
+
+```sh
+cd /usr/src
+# 1. Compiler
+make -j"$(sysctl -n hw.ncpu)" buildkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI
+
+# 2. Mesurer (taille, temps de boot, empreinte)
+ls -lh /usr/obj/usr/src/arm64.aarch64/sys/MIRAI/kernel
+
+# 3. Booter sur le nouveau kernel puis vérifier
+uname -i                      # doit afficher MIRAI
+dmesg | head -20
+
+# 4. Installer seulement si le boot est propre et réversible
+```
+
+### Installation sur un système `pkgbase` (FreeBSD 15.x)
+
+La base est installée par paquets (`FreeBSD-kernel-generic`) : `make installkernel`
+refuse d'écraser `/boot/kernel` (il protège la cohérence de la base de paquets). On
+installe donc le kernel `MIRAI` **à côté**, dans `/boot/kernel.MIRAI`, ce qui laisse le
+`GENERIC` packagé intact comme repli :
+
+```sh
+cd /usr/src
+make installkernel KERNCONF=MIRAI INSTKERNNAME=kernel.MIRAI
+
+# Le chargeur démarre alors MIRAI par défaut (repli manuel : kernel="kernel")
+echo 'kernel="kernel.MIRAI"' >> /boot/loader.conf
+```
+
+Au démarrage, `kern.bootfile` doit valoir `/boot/kernel.MIRAI/kernel`. Le menu du
+chargeur détecte automatiquement les deux noyaux (`kernels_autodetect`), ce qui rend le
+repli immédiat sans outil supplémentaire.
+
+### Compilation depuis l'hôte, sans console
+
+La passerelle de développement `mirai-dev.sh` (routine « delamain ») pilote la VM à
+distance :
+
+```sh
+infrastructure/virtualization/qemu/mirai-dev.sh kernel      # buildkernel dans la VM
+infrastructure/virtualization/qemu/mirai-dev.sh measure     # relevé de mesures reproductible
+infrastructure/virtualization/qemu/mirai-dev.sh run 'uname -i'
+```
+
+### Mesure reproductible (« mesurer avant de retirer »)
+
+Aucun retrait n'est justifié sans mesure avant/après. Le harnais
+`tools/kernel-measure.sh` produit un relevé comparable (identité, `bootfile`, taille du
+noyau, révision des sources, CPU/mémoire, nombre de modules) :
+
+```sh
+infrastructure/virtualization/qemu/mirai-dev.sh measure reference        # état courant
+# ... appliquer une modification dans kernel/config/MIRAI ...
+infrastructure/virtualization/qemu/mirai-dev.sh measure sans-serie-usb   # état après
+```
+
+Le label sert de repère entre deux relevés. Pour archiver une série dans la VM :
+
+```sh
+MIRAI_MEASURE_LOG=/home/mirai/mirai-mesures.md \
+  sh tools/kernel-measure.sh reference
+```
+
+Le temps de compilation n'est pas capturé par le harnais : le relever au moment du build
+(`time make -j"$(sysctl -n hw.ncpu)" buildkernel KERNCONF=MIRAI`).
+
+### Procédure de passe soustractive
+
+Une passe = **un retrait documenté, mesuré, réversible** :
+
+1. Créer un environnement de boot de repli (`bectl create avant-soustraction-<sujet>`).
+2. Mesurer l'état courant (`mirai-dev.sh measure avant-<sujet>`).
+3. Retirer **un seul sujet** : soit un élément isolé (`nodevice` / `nooptions`), soit un
+   ensemble cohérent d'un même sujet (p. ex. tous les pilotes réseau filaire non-virtio),
+   chaque ligne portant un commentaire en regard.
+4. Recompiler, installer sous `/boot/kernel.MIRAI`, rebooter.
+5. Vérifier que le boot est propre (`uname -i`, `dmesg`, services critiques).
+6. Mesurer à nouveau (`mirai-dev.sh measure apres-<sujet>`) et consigner l'écart
+   (taille, boot, mémoire) dans les « Mesures de référence » ci-dessous.
+7. Si le boot régresse : restaurer l'entrée de boot précédente et annuler le retrait.
+8. Commit séparé portant le sujet de la passe, mesure à l'appui.
+
+### Configuration de debug dédiée
+
+Le noyau de production reste `MIRAI`. Pour le diagnostic, utiliser `MIRAI_DEBUG`
+(`kernel/config/MIRAI_DEBUG`). `MIRAI` hérite de `GENERIC`, qui fournit déjà `KDB`,
+`KDB_TRACE`, `KDTRACE_HOOKS`, `KDTRACE_FRAME`, `DDB_CTF` et `INCLUDE_CONFIG_FILE`
+(via `std.arm64`) — inutile de les redéclarer. Le seul ajout propre à `MIRAI_DEBUG` est :
+
+- `DDB` — le débogueur interactif, absent de `GENERIC`. Sans lui, KDB n'a aucun
+  backend et `debug.kdb.available` reste vide.
+
+Compilation et installation dans la VM :
+
+```sh
+cd /usr/src
+make -j"$(sysctl -n hw.ncpu)" buildkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI_DEBUG
+make installkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI_DEBUG INSTKERNNAME=kernel.MIRAI_DEBUG
+sysrc -f /boot/loader.conf kernel=kernel.MIRAI_DEBUG   # non destructif : remplace l'entrée
+reboot
+```
+
+Retour au noyau stable : `sysrc -f /boot/loader.conf kernel=kernel.MIRAI`, puis `reboot`.
+
+Depuis l'hôte :
+
+```sh
+infrastructure/virtualization/qemu/mirai-dev.sh kernel-debug
+infrastructure/virtualization/qemu/mirai-dev.sh diag
+```
+
+Le script `diag` capture un instantané minimal : identité du noyau, `kern.bootfile`,
+environnements de boot, modules chargés, aperçu `dtrace`, état mémoire (`vmstat`) et
+fin de `dmesg`.
+
+### Crash dumps
+
+Le provisioning active par défaut :
+
+```sh
+dumpdev="AUTO"
+savecore_enable="YES"
+```
+
+Les dumps sont sauvegardés dans `/var/crash`. Avant une modification de noyau, vérifier
+que cet espace existe et qu'un environnement de boot de repli est présent.
+
+
+## Retour arrière
+
+Avant toute installation de kernel, vérifier qu'un environnement de boot de retour est
+disponible :
+
+```sh
+bectl list                    # doit contenir clean-baseline
+bectl create avant-kernel-$(date +%Y%m%d)
+```
+
+En cas de boot cassé : depuis le menu de boot FreeBSD, sélectionner l'environnement de
+boot précédent, ou charger le `GENERIC` packagé encore présent dans `/boot/kernel`
+(entrée détectée automatiquement par le chargeur).
+
+## Jalons de la Phase 1
+
+- [x] Sources `releng/15.1` présentes dans `/usr/src`
+- [x] `KERNCONF MIRAI` compile sans avertissement
+- [x] Boot reproductible en VM sur le kernel `MIRAI`
+- [x] Mesures de référence enregistrées (taille, boot, mémoire)
+- [x] Première passe soustractive documentée avec impact mesuré
+- [x] Outils de diagnostic préparés dans le dépôt (`MIRAI_DEBUG`, `diag`, crash dumps)
+- [x] Validation en VM de `ddb`, `dtrace`, `vmstat` (boot réel de `MIRAI_DEBUG` ;
+  `systat` vérifié présent, non exercé car interactif)
+
+## Mesures de référence
+
+Enregistrées le 11 décembre 2026, VM aarch64 (6 vCPU, 8 Gio, HVF).
+
+| Mesure | Valeur |
+| --- | --- |
+| Révision des sources | `releng/15.1-n283562-96841ea08dcf` |
+| `uname -i` | `MIRAI` |
+| Noyau compilé | 18 Mio (`/usr/obj/usr/src/arm64.aarch64/sys/MIRAI/kernel`) |
+| Durée `buildkernel` | 458 s (`make -j6`, cache ccache froid) |
+| `bootfile` au boot | `/boot/kernel.MIRAI/kernel` |
+
+Ces valeurs servent de point zéro : toute passe soustractive doit être comparée à cette
+référence. Le relevé est reproduit par `mirai-dev.sh measure reference` ; chaque passe
+soustractive ajoute une ligne « avant/après » avec l'écart mesuré.
+
+### Passes soustractives
+
+Chaque ligne correspond à **un** retrait documenté dans `kernel/config/MIRAI`, mesuré
+par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
+
+| # | Date | Élément retiré | Taille avant | Taille après | Écart | Boot |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-11 | `nooptions USB_DEBUG` | 18 590 360 o | 18 541 880 o | −48 480 o (−0,26 %) | propre, USB fonctionnel |
+| 2 | 2026-12-11 | `nooptions HID_DEBUG` | 18 541 880 o | 18 541 672 o | −208 o (−0,001 %) | propre, HID fonctionnel |
+| 3 | 2026-12-11 | `nodevice em` | 18 541 672 o | 18 190 280 o | −351 392 o (−1,90 %) | propre, réseau fonctionnel |
+| 4 | 2026-12-11 | `nodevice axa` | 18 190 280 o | 18 093 256 o | −97 024 o (−0,53 %) | propre, réseau fonctionnel |
+| 5 | 2026-12-11 | NIC filaire non-virtio (19 pilotes : `ix`, `re`, `msk`, `bge`, `vnic`, `al_eth`, `muge`, `ure`, `mlx5`/`mlx5en`/`mlxfw`, `cgem`, `genet`, `neta`, `dpaa2`, `enetc`, `eqos`, `ffec`, `awg`) | 18 093 256 o | 16 360 016 o | −1 733 240 o (−9,58 %) | propre, réseau fonctionnel |
+| 6 | 2026-12-11 | Pilotes de périphériques intégrés SoC (97 `nodevice`) + 19 `options SOC_*` | 16 360 016 o | 14 445 824 o | −1 914 192 o (−11,70 %) | propre, réseau/virtio fonctionnels |
+| 7 | 2026-12-11 | Contrôleurs de bus absents (`ahci`, `mmc`/`mmcsd`, `mii`/`miibus`/`mdio`, `uhci`/`ohci`/`ehci`, `netmap`, `sound`, `pci_n1sdp`/`arm_doorbell`/`scmi`) | 14 445 824 o | 13 430 376 o | −1 015 448 o (−7,03 %) | propre, réseau/USB/virtio fonctionnels |
+| 8 | 2026-12-11 | Hyperviseurs non-QEMU et stockage NVMe (`pvscsi`, `vmx`, `hyperv`, `nvme`, `nvd`) | 13 430 376 o | 13 075 200 o | −355 176 o (−2,64 %) | propre, virtio/blocs fonctionnels |
+| 9 | 2026-12-11 | Systèmes de fichiers optique et réseau (`CD9660`, `NFSCL`, `NFSD`, `NFSLOCKD`, `NFS_ROOT`) | 13 075 200 o | 11 960 560 o | −1 114 640 o (−8,52 %) | propre, ZFS/msdosfs/tmpfs montés, réseau intact |
+| 10 | 2026-12-11 | Frameworks de bus de plateforme FDT/SoC (`syscon`, `nvmem`, `hwreset`, `icee`, `iicmux`, `spibus`, `mmio_sram`, `gpioled`, `gpioregulator`, `pwm`, `fdt_pinctrl`, `pl061`, `pl031`) | 11 960 560 o | 11 914 680 o | −45 880 o (−0,38 %) | propre, ACPI/PCI + virtio, ZFS/msdosfs/ réseau intacts |
+| 11 | 2026-12-11 | Stockage amovible absent du matériel (`cd` optique, `umass` USB) | 11 914 680 o | 11 835 856 o | −78 824 o (−0,66 %) | propre, virtio-blk, ZFS monté |
+| 12 | 2026-12-11 | Interfaces réseau logicielles de tunnel (`gif`, `tuntap`) | 11 835 856 o | 11 752 056 o | −83 800 o (−0,71 %) | propre, `vtnet0`/`lo0` intact |
+| 13 | 2026-12-11 | Pile SCSI/CAM non utilisée (`virtio_scsi`, `scbus`, `da`, `pass`) | 11 752 056 o | 11 258 720 o | −493 336 o (−4,20 %) | propre, racine ZFS sur `vtbd0p3` intacte |
+| 14 | 2026-12-11 | Options de pile réseau sans usage (`SCTP_SUPPORT`, `TCP_OFFLOAD`, `TCP_RFC7413`, `TCP_BLACKBOX`, `IPSEC_SUPPORT`, `IPSEC_OFFLOAD`, `IEEE80211_DEBUG`, `IEEE80211_SUPPORT_MESH`) | 11 258 720 o | 11 040 424 o | −218 296 o (−1,94 %) | propre, TCP/UDP de base + `vtnet0` intacts |
+| 15 | 2026-12-11 | Transports/protocoles virtio non utilisés (`virtio_mmio`, `virtio_scmi`) | 11 040 424 o | 11 028 880 o | −11 544 o (−0,10 %) | propre, virtio-pci (`vtnet0`/`vtblk0`/`vtgpu0`) intact |
+| 16 | 2026-12-11 | Compatibilité binaire héritée (`COMPAT_FREEBSD32`, `COMPAT_FREEBSD11` à `COMPAT_FREEBSD14`) | 11 028 880 o | 10 878 600 o | −150 280 o (−1,36 %) | propre, binaires natifs FreeBSD 15 intacts |
+| 17 | 2026-12-11 | Virtualisation de la pile réseau (`VIMAGE`, socle réseau des prisons) | 10 878 600 o | 10 671 192 o | −207 408 o (−1,91 %) | propre, `vtnet0`/`lo0`, pile TCP/IP native intacte |
+| 18 | 2026-12-11 | IPC System V (`SYSVSHM`, `SYSVSEM`, `SYSVMSG`) | 10 671 192 o | 10 587 312 o | −83 880 o (−0,79 %) | propre, IPC POSIX intact, boot et réseau OK |
+| 19 | 2026-12-11 | Grappes RAID logicielles (`GEOM_RAID`) | 10 587 312 o | 10 384 136 o | −203 176 o (−1,92 %) | propre, disque unique + pool ZFS intacts |
+| 20 | 2026-12-11 | Vidage mémoire réseau (`DEBUGNET`, `NETDUMP`) | 10 384 136 o | 10 303 632 o | −80 504 o (−0,78 %) | propre, DDB/KDB et vidage local (`dumpdev`) intacts |
+| 21 | 2026-12-11 | PCI avancé absent (`PCI_HP`, `PCI_IOV`) | 10 303 632 o | 10 295 616 o | −8 016 o (−0,08 %) | propre, bus PCI et virtio intacts |
+| 22 | 2026-12-11 | Délestage TLS du noyau (`KERN_TLS`) | 10 295 616 o | 10 189 880 o | −105 736 o (−1,03 %) | propre, crypto (ZFS) et pile réseau intactes |
+| 23 | 2026-12-11 | Comptabilité de ressources des prisons (`RACCT`, `RCTL`, `RACCT_DEFAULT_TO_DISABLED`) | 10 189 880 o | 10 159 872 o | −30 008 o (−0,29 %) | propre, `JAIL` absent (aucune prison), mécanisme de récupération intact |
+| 24 | 2026-12-11 | Audit de sécurité (`AUDIT`, cadre BSM/`auditd`) | 10 159 872 o | 9 981 896 o | −177 976 o (−1,75 %) | propre, stubs des appels `audit` en place, noyau/réseau/ZFS intacts |
+| 25 | 2026-12-11 | Cadre MAC (`MAC`, sans aucune politique chargée) | 9 981 896 o | 9 616 880 o | −365 016 o (−3,66 %) | propre, stubs des appels `__mac_*`, isolation par `uid`/`gid` intacte |
+| 26 | 2026-12-11 | Système de fichiers procfs (`PROCFS`) | 9 616 880 o | 9 614 776 o | −2 104 o (−0,02 %) | propre, `procfs` non monté, `ps`/`top` via `kvm`/`sysctl` intacts |
+| 27 | 2026-12-11 | Fonctions UFS optionnelles non utilisées (`QUOTA`, `UFS_GJOURNAL`, `UFS_ACL`, `UFS_DIRHASH`) | 9 614 776 o | 9 535 192 o | −79 584 o (−0,83 %) | propre, ZFS et ses ACL intacts, UFS/FFS de base conservé |
+| 28 | 2026-12-11 | Framebuffers non utilisés (`vt_efifb`, `vt_simplefb`) | 9 535 192 o | 9 534 792 o | −400 o (−0,004 %) | propre, console `vt` fournie par `virtio_gpu` intacte |
+| 29 | 2026-12-11 | Framework `iflib` orphelin (ses seuls pilotes consommateurs ont été retirés) | 9 534 792 o | 9 507 424 o | −27 368 o (−0,29 %) | propre, virtio-net `vtnet0`/`lo0` et pile réseau intacts |
+| 30 | 2026-12-11 | Bus I2C embarqué non exposé par la cible (`iicbus`, `iic`) | 9 507 424 o | 9 434 272 o | −73 152 o (−0,77 %) | propre, ACPI/PCI + virtio intacts, aucun bus I2C sur la cible |
+| 31 | 2026-12-11 | Modes d'amorçage alternatifs non utilisés (`MD_ROOT`, `LINUX_BOOT_ABI`) | 9 434 272 o | 9 434 128 o | −144 o (−0,002 %) | propre, racine ZFS/virtio-blk et chargeur intacts |
+| 32 | 2026-12-11 | Framework d'extensibilité TCP inutilisé (`TCP_HHOOK`, hhook(9)) | 9 434 128 o | 9 433 968 o | −160 o (−0,002 %) | propre, pile TCP/IP et CUBIC intacts |
+| 33 | 2026-12-11 | Support NUMA non utilisé sur la cible mono-domaine (`NUMA`) | 9 433 968 o | 9 433 360 o | −608 o (−0,006 %) | propre, `vm.ndomains=1`, allocation mémoire/UMA/pagination intacts |
+| 34 | 2026-12-11 | Vidage mémoire chiffré non utilisé (`EKCD`) | 9 433 360 o | 9 432 832 o | −528 o (−0,006 %) | propre, vidage mémoire/textdump et noyau de secours intacts |
+| 35 | 2026-12-11 | Discipline PPS non utilisée (`PPS_SYNC`) | 9 432 832 o | 9 431 696 o | −1 136 o (−0,012 %) | propre, NTP et boucle de temps (`kern_tc.c`) intacts |
+| 36 | 2026-12-11 | Chaînes de messages d'erreur étendus non embarquées (`EXTERR_STRINGS`) | 9 431 696 o | 9 427 600 o | −4 096 o (−0,043 %) | propre, cadre `exterr` et gestion d'erreurs intacts (libellés retirés) |
+| 37 | 2026-12-11 | Capture de piles noyau `stack(9)` non utilisée en production (`STACK`) | 9 427 600 o | 9 426 272 o | −1 328 o (−0,014 %) | propre, `KDB`, DTrace et crash dump intacts |
+| 38 | 2026-12-11 | Limitation de débit TX TCP non utilisée, héritée de la plateforme Azure (`RATELIMIT`) | 9 426 272 o | 9 413 272 o | −13 000 o (−0,138 %) | propre, pile TCP/IP, CUBIC et pacing logiciel intacts |
+| 39 | 2026-12-12 | Contournements d'errata du CPU Cavium ThunderX, plateforme absente (`THUNDERX_PASS_1_1_ERRATA`) | 9 413 272 o | 9 413 280 o | +8 o (0,000 %) | propre, impact **taille neutre** (code mort) ; chemin d'interruption GICv3 allégé |
+| 40 | 2026-12-12 | Couche de compatibilité Linux (LinuxKPI) orpheline (`COMPAT_LINUXKPI`) | 9 413 280 o | 9 102 288 o | −310 992 o (−3,30 %) | propre, aucun consommateur compilé (`virtio_gpu` natif, ZFS autonome) ; ≈30 objets en moins |
+| 41 | 2026-12-12 | Routage avancé inutilisé : multipath + FIB modulaire (`ROUTE_MPATH`, `FIB_ALGO`) | 9 102 288 o | 9 084 488 o | −17 800 o (−0,196 %) | propre, pile de routage de base, `INET`/`INET6` et route par défaut intactes |
+
+Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
+fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
+`usbus0`, clavier et tablette `usbhid` détectés). Le boot environment
+`avant-soustraction-usb-debug` permet le retour arrière.
+
+Passe 2 : `HID_DEBUG` commande les macros `DPRINTF`/`DPRINTFN` des pilotes HID
+(devenues `do { } while (0)` une fois l'option retirée) : instrumentation seule, aucun
+effet fonctionnel. L'amont le retire déjà dans `sys/conf/std.nodebug`. Après retrait,
+les périphériques HID restent nominaux (clavier `hkbd0`, tablette `hms0` via `usbhid`)
+et `HID_DEBUG` a disparu de `kern.conftxt`. L'écart (208 o) est marginal car seules
+quelques chaînes de format sont supprimées. Le boot environment
+`avant-soustraction-hid-debug` permet le retour arrière.
+
+Passe 3 : `em` (Intel PRO/1000, e1000/e1000e) est une carte réseau filaire absente de la
+cible — la VM QEMU aarch64 « virt » n'expose que virtio-net (`vtnet0`). C'est le premier
+retrait d'un **pilote** (et non d'une instrumentation) : il supprime la surface morte
+correspondante, à commencer par le plus gros module NIC de la configuration. Après
+retrait, le boot reste propre et le réseau est intact (`vtnet0`, `lo0`). Le boot
+environment `avant-soustraction-em` permet le retour arrière.
+
+Passe 4 : `axa` (NIC intégrée AMD Opteron A1100) est un autre pilote réseau filaire
+absent de la cible virtuelle, retiré après `em`. Même contrôle : boot propre, réseau
+intact. Le boot environment `avant-soustraction-axa` permet le retour arrière.
+
+Passe 5 : regroupement d'un **même sujet** — les 19 pilotes de carte réseau filaire de
+`GENERIC` qui ne sont pas virtio-net, tous absents du matériel de la cible (le réseau y
+est exclusivement `vtnet0`). Retirés en une passe (un seul relevé), ils suppriment une
+surface morte importante : −1 733 240 o (−9,58 %). Boot propre, réseau intact
+(`vtnet0`, `lo0`). Le boot environment `avant-soustraction-nics` permet le retour
+arrière.
+
+Passe 6 : nouveau regroupement d'un **même sujet** — le support des plateformes **SoC**.
+`GENERIC` (arm64) inclut un fichier `std.<vendor>` par famille (Allwinner, Annapurna,
+Broadcom, Marvell, NXP, Qualcomm, Rockchip, Xilinx…), ce qui compile les pilotes des
+contrôleurs *intégrés* (horloges, GPIO/pinmux, I2C/SPI, RTC/watchdog, PMIC/régulateurs,
+capteurs, PHY USB, SD/MMC, Ethernet embarqué) **et** active 19 `options SOC_*`. La cible
+(VM QEMU aarch64 « virt », ACPI + virtio) n'expose aucun de ces contrôleurs : bus
+`acpi`/`pci`, console PL011, stockage virtio-blk/scsi, réseau virtio-net. L'ensemble est
+retiré en une passe (97 `nodevice` + 19 `nooptions SOC_*`), sans toucher aux éléments
+partagés (`acpi`, `pl011`/`pl061`, `virtio*`/`vtnet`, `uart_ns8250`, `uart`, `pci`, `fdt`,
+USB générique `usb`/`xhci`/`ehci`, `bpf`, `firmware`, `hyperv`, `xz`). Effet :
+−1 914 192 o (−11,70 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`
+et `lo0` présents, ZFS monté). Le boot environment `avant-soustraction-soc` permet le
+retour arrière.
+
+> Point d'attention découvert en passe 6 : une partie du code de plateforme SoC n'est pas
+> portée par un `device` mais par une `options SOC_*` (p. ex. `tegra_sdhci.c`, déclaré
+> `optional fdt soc_nvidia_tegra210`). Retirer le `device` `sdhci` sans retirer
+> `SOC_NVIDIA_TEGRA210` casse le lien (`undefined symbol: sdhci_*`). Un retrait de famille
+> SoC doit donc couvrir **`device` et `options SOC_*`** ensemble.
+
+Passe 7 : retrait des **contrôleurs de bus et frameworks restants dont le matériel est
+absent** de la plateforme virtuelle — stockage SATA (`ahci`) et SD/MMC (`mmc`/`mmcsd`,
+sans plus aucun contrôleur hôte depuis la passe 6), couche MII (`mii`/`miibus`/`mdio`,
+plus référencée par aucun NIC depuis les passes 5-6 ; `vtnet` utilise `iflib`), USB legacy
+(`uhci`/`ohci`/`ehci` : la cible n'expose que XHCI via `qemu-xhci`), `netmap`, `sound`
+(aucune carte son) et la plateforme de développement N1 SDP (`pci_n1sdp`, `arm_doorbell`,
+`scmi`). Effet : −1 015 448 o (−7,03 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au
+`dmesg`, `vtnet0`/`lo0`, ZFS monté, clavier/tablette USB OK). Le boot environment
+`avant-soustraction-controleurs` permet le retour arrière.
+
+Passe 8 : retrait des **hyperviseurs absents de la cible et du stockage NVMe**. La cible
+est QEMU/HVF : ni VMware (`pvscsi`, `vmx`) ni Hyper-V (`hyperv`, qui n'est pas le
+générateur courant) ne sont présents ; le stockage de la cible est exclusivement
+virtio-blk/virtio-scsi (`vtblk0`/`vtscsi0` sur le bus `virtio`), donc `nvme`/`nvd` sont du
+code mort. Effet : −355 176 o (−2,64 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au
+`dmesg`, `vtnet0`/`lo0`, ZFS monté). Le boot environment `avant-soustraction-hors-qemu`
+permet le retour arrière.
+
+Passe 9 : retrait des **systèmes de fichiers optique et réseau jamais montés par la
+cible**. La cible monte exclusivement ZFS (racine et `zroot/*`) et le FAT de la partition
+EFI (`/boot/efi`, `msdosfs`). Restaient compilés : `CD9660` (ISO 9660, aucun lecteur
+optique) et la suite NFS (`NFSCL` client, `NFSD` serveur, `NFSLOCKD` verrouillage,
+`NFS_ROOT` amorçage sans disque). Effet : −1 114 640 o (−8,52 %) — la plus forte baisse
+unitaire des passes « logiciels », la pile NFS représentant l'essentiel du volume.
+Conservés : ZFS (racine), `MSDOSFS` (partition EFI), `UFS`/`FFS` (repli, images mémoire)
+et `TMPFS`. Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`,
+racine ZFS et `/boot/efi` en `msdosfs` montés). Le boot environment
+`avant-soustraction-fs` permet le retour arrière.
+
+Passe 10 : retrait des **frameworks de bus de plateforme FDT/SoC** devenus vides depuis
+la passe 6. La cible s'énumère exclusivement par ACPI/PCI : rien ne s'attache plus aux
+bus de plateforme (`simplebus`/FDT). Sont retirés `syscon`, `nvmem`, `hwreset`, `icee`,
+`iicmux`, `spibus`, `mmio_sram`, `gpioled`, `gpioregulator`, `pwm`, `fdt_pinctrl` et les
+contrôleurs PrimeCell `pl061`/`pl031`. Effet : −45 880 o (−0,38 %) — les pilotes restants
+sont de petites unités, la majeure partie du volume FDT/SoC ayant déjà été retirée en
+passe 6.
+
+> Point d'attention découvert en passe 10 : ces frameworks génériques sont
+> **consommés de façon croisée**. Le premier essai de retrait a cassé le lien
+> (`undefined symbol: clk_*`, `regulator_*`, `phy_*`) car `cpufreq_dt.c`/`ofw_cpu.c`
+> (via FDT) consomment `clk`/`regulator`, `generic_xhci.c` (XHCI de la cible !) et
+> `usb_nop_xceiv.c` consomment `phy`, et `acpi_iicbus.c` consomme `iic`/`iicbus` : ces
+> quatre-là sont **retenus**. Un second essai a échoué sur `gpio_pin_*_desc` /
+> `gpio_map_gpios_desc` : `regulator_fixed.c` (compilé dès que `device regulator` l'est,
+> soit via `cpufreq_dt`/`ofw_cpu`) appelle l'API `gpiobus`, donc `gpio` est **aussi
+> retenu** ; seuls ses satellites `gpioregulator`/`gpioled` sont retirés. Leçon :
+> vérifier les consommateurs (`grep -rln` du symbole dans `/usr/src/sys`) **avant**
+> d'engager une passe sur un framework partagé. Boot propre (`uname -i` → `MIRAI`,
+> 0 erreur au `dmesg`, `vtnet0`/`lo0`, racine ZFS et `/boot/efi` en `msdosfs` montés).
+> Le boot environment `avant-soustraction-frameworks` permet le retour arrière.
+
+Passe 11 : retrait des **pilotes de stockage amovible** dont le média est absent de la
+cible — lecteur optique SCSI/ATAPI (`cd`) et stockage de masse USB (`umass`). Le stockage
+de la cible est exclusivement virtio-blk (`vtblk0`) ; l'USB émulé (`qemu-xhci`) ne porte
+qu'un clavier et une tablette. Effet : −78 824 o (−0,66 %). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, racine ZFS et `/boot/efi` en `msdosfs`
+montés). Le boot environment `avant-soustraction-amovibles` permet le retour arrière.
+
+Passe 12 : retrait des **interfaces réseau logicielles de tunnel** jamais instanciées sur
+la cible — tunnels IPv4/IPv6 (`gif`, `gif0`) et interfaces TUN/TAP (`tuntap`). Le réseau
+de la cible est `vtnet0` (+ `lo0`), sans tunnel ni interface utilisateur. Effet :
+−83 800 o (−0,71 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`). Le boot environment `avant-soustraction-tunnels` permet le retour
+arrière.
+
+Passe 13 : retrait de la **pile SCSI/CAM**, devenue entièrement morte à l'exécution. La
+racine de la cible est `virtio-blk` (`vtblk0`/`vtbd0p3`) — un pilote de bloc direct
+(bio/GEOM) qui n'emprunte pas CAM ; `virtio-scsi` n'était utilisé que pour booter l'ISO
+d'installation (sur le `GENERIC` de l'installeur). Depuis les passes 9 (`cd`) et 11
+(`umass`), plus rien ne s'attache à CAM. Sont retirés le transport `virtio_scsi`, le bus
+`scbus` (qui entraîne le cœur `cam/cam.c`), le disque `da` et le passthrough `pass`.
+C'est la deuxième plus forte baisse depuis le début (−493 336 o, −4,20 %) : le cœur CAM
+représente une part notable du noyau. Boot propre (`uname -i` → `MIRAI`, 0 erreur au
+`dmesg`, `geom disk list` ne montre que `vtbd0`, pool `zroot` `ONLINE` sur `vtbd0p3`,
+`vtnet0`/`lo0`, tous les systèmes de fichiers montés). Le boot environment
+`avant-soustraction-scsi` et le `GENERIC` packagé (installeur, CAM inclus) permettent le
+retour arrière.
+
+Passe 14 : retrait d'**options de pile réseau** dont la fonctionnalité n'est jamais
+sollicitée sur la cible : délestage TCP (`TCP_OFFLOAD`, sans NIC TOE), SCTP
+(`SCTP_SUPPORT`), TCP Fast Open (`TCP_RFC7413`), instrumentation de diagnostic TCP
+(`TCP_BLACKBOX`) et IPsec (`IPSEC_SUPPORT`/`IPSEC_OFFLOAD`, sans tunnel). Sont jointes
+deux options sans-fil inertes faute de pilote radio (`IEEE80211_DEBUG`,
+`IEEE80211_SUPPORT_MESH`). Effet : −218 296 o (−1,94 %). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0` présents, ping local OK, pool `zroot`
+`ONLINE`). Le boot environment `avant-soustraction-options-reseau` permet le retour
+arrière.
+
+Passe 15 : retrait des **transports/protocoles virtio sans périphérique** sur la cible —
+`virtio_mmio` (transport MMIO ; la cible expose ses virtio en PCI, `virtio_pci0..3`) et
+`virtio_scmi` (protocole SCMI sur virtio ; la cible s'énumère par ACPI). Effet :
+−11 544 o (−0,10 %), gain modeste attendu (ce sont des couches d'attache). Boot propre
+(`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtgpu0`/`vtnet0`/`vtblk0` toujours détachés
+sur `virtio_pci*`, `vtnet0`/`lo0`). Le boot environment
+`avant-soustraction-virtio-transports` permet le retour arrière.
+
+Passe 16 : retrait de la **compatibilité binaire héritée** — `COMPAT_FREEBSD32` (exécution
+des binaires 32 bits) et les couches d'émulation `COMPAT_FREEBSD11` à `COMPAT_FREEBSD14`.
+La cible n'exécute que des binaires **natifs FreeBSD 15 aarch64** (base `pkgbase`
+`releng/15.1`, aucun binaire 32 bits, aucun vieux binaire pré-15 lié dynamiquement à une
+ancienne ABI). Ces options ne pèsent pas sur le boot mais chargent les tables
+d'appel-système (sysent) et les traductions d'ABI historiques. Effet : −150 280 o
+(−1,36 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, racine
+ZFS montée). Le boot environment `avant-soustraction-compat` et le `GENERIC` packagé
+(compat incluses) permettent le retour arrière si un binaire hérité doit être réintroduit.
+
+Passe 17 : retrait de la **virtualisation de la pile réseau** (`VIMAGE`). Cette option
+(présente dans `GENERIC`) rend virtualisables les structures globales du sous-système
+réseau (sockets, tables de routage, compteurs, `ifnet`…) : chaque instance (vnet) possède
+sa propre copie, ce qui est le socle réseau des **prisons** (`jail`). Or `JAIL` n'est pas
+compilé sur la cible (absent de `config -x`) et aucune prison n'est utilisée. Sans
+`VIMAGE`, ces objets redeviennent des globaux directs : moins d'indirection, de mémoire
+par objet réseau et de code de (dé)allocation par vnet. Effet : −207 408 o (−1,91 %).
+Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0` présents, pile
+TCP/IP native intacte). Le boot environment `avant-soustraction-vimage` et le `GENERIC`
+packagé permettent le retour arrière si des prisons/vnet redeviennent nécessaires.
+
+Passe 18 : retrait de l'**IPC System V** — mémoire partagée (`SYSVSHM`), sémaphores
+(`SYSVSEM`) et files de messages (`SYSVMSG`), exposés par les appels `shmget`/`semget`/
+`msgget`. La cible n'héberge aucun programme lié à l'IPC System V (base `pkgbase`
+minimale ; l'IPC moderne passe par POSIX : `shm_open`, `mq_*`, sémaphores POSIX). Sont
+joints les crochets MAC correspondants (`mac_sysv_*`), compilés uniquement pour ces objets.
+Effet : −83 880 o (−0,79 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`, IPC POSIX intact). Le boot environment `avant-soustraction-sysv-ipc` et le
+`GENERIC` packagé (IPC System V inclus) permettent le retour arrière.
+
+Passe 19 : retrait des **grappes RAID logicielles** (`GEOM_RAID`). Cette option
+(`std.arm64`) compile la classe GEOM `geom/raid` — gestionnaires de métadonnées
+propriétaires (DDF, Intel, JMicron, NVIDIA, Promise, SiI) et transformations concat/
+RAID0/RAID1/RAID1E/RAID5. La cible n'a **qu'un seul disque** (`vtblk0`/`vtbd0`) portant une
+partition GPT avec un pool ZFS unique : aucune grappe RAID, donc ces métadonnées et
+transformations sont du code mort. Effet : −203 176 o (−1,92 %). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, disque unique et pool `zroot` `ONLINE`,
+tous les systèmes de fichiers montés). Le boot environment `avant-soustraction-geom-raid`
+et le `GENERIC` packagé (qui embarque `geom_raid` en module) permettent le retour arrière.
+
+Passe 20 : retrait du **vidage mémoire réseau** — `DEBUGNET` (API réseau allégée utilisable
+en phase de panique) et `NETDUMP` (client `netdump(4)` envoyant le vidage du noyau vers un
+serveur distant). Les vidages de la cible sont écrits **localement** (`dumpdev` sur la
+partition de vidage) ; aucun serveur de collecte réseau n'est utilisé, et `NETGDB` n'était
+pas activé. Effet : −80 504 o (−0,78 %) — dont l'essentiel en `.bss` (tampons statiques de
+`debugnet`). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool
+ZFS monté ; `DDB`/`KDB` et le vidage local restent disponibles). Le boot environment
+`avant-soustraction-netdump` et le `GENERIC` packagé (netdump inclus) permettent le retour
+arrière.
+
+Passe 21 : retrait des **extensions PCI sans usage** — `PCI_HP` (hotplug natif PCI-Express)
+et `PCI_IOV` (SR-IOV, fonctions virtuelles). La cible est une VM QEMU dont les
+périphériques (virtio) sont fixes et dont aucune carte n'expose de SR-IOV. Ce sont des
+couches d'attache optionnelles du bus `pci` : gain modeste attendu. Effet : −8 016 o
+(−0,08 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, tous
+les virtio détachés, pool ZFS monté). Le boot environment `avant-soustraction-pci-avance`
+et le `GENERIC` packagé permettent le retour arrière.
+
+Passe 22 : retrait du **délestage TLS du noyau** (`KERN_TLS`, kTLS). Cette option
+(`std.arm64`) fait chiffrer par le noyau la partie symétrique de TLS (enregistrements TLS
+traités en espace noyau, y compris via le moteur `ktls_ocf`) pour le compte des sockets.
+La cible ne fait aucune terminaison TLS dans le noyau (pas de serveur TLS noyau, aucune
+carte à délestage `cxgbe`). Sans `KERN_TLS`, `uipc_ktls.o` et `ktls_ocf.o` disparaissent.
+Effet : −105 736 o (−1,03 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS touchés : le framework `crypto` (requis par
+ZFS via `crypto_os.c`), `armv8crypto`, la pile réseau, ni le TLS utilisateur (libssl). Le
+boot environment `avant-soustraction-ktls` et le `GENERIC` packagé permettent le retour
+arrière.
+
+Passe 23 : retrait de la **comptabilité de ressources des prisons** — `RACCT` (cadre de
+comptabilité par ressource), `RCTL` (limites de ressources, outil `rctl`) et
+`RACCT_DEFAULT_TO_DISABLED` (réglage du défaut de `kern.racct.enable`). Ces options
+(`std.arm64`) servent à mesurer et borner la consommation (CPU, mémoire, E/S, processus…)
+d'une **prison** (`jail`) ; `RACCT` ajoute des champs de comptabilité à chaque objet
+`proc`. Or `JAIL` n'est **pas** compilé sur la cible (absent de `config -x`, cf. passe 17
+`VIMAGE`) et aucune prison n'y est utilisée : ce cadre est donc du code mort. Effet :
+−30 008 o (−0,29 %) — gain modeste (surtout des champs et de la comptabilité, peu de code).
+Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté,
+`rctl` absent de façon cohérente). NE SONT PAS touchés : le noyau de base, la pile réseau,
+ZFS, ni le mécanisme de récupération. Le boot environment `avant-soustraction-racct` et le
+`GENERIC` packagé (RACCT/RCTL inclus) permettent le retour arrière si des prisons
+redeviennent nécessaires.
+
+Passe 24 : retrait de l'**audit de sécurité** (`AUDIT`). Ce cadre (hérité de TrustedBSD)
+journalise les événements de sécurité (appels-système, authentifications, accès aux
+objets) au format **BSM** et les exporte vers le démon `auditd` via `/dev/auditpipe`. La
+cible n'exécute aucun `auditd`, ne collecte aucun flux BSM et ne définit aucune politique
+d'audit : le cœur (`audit.c`), la sérialisation BSM (`bsm_*.c`) et le service
+(`audit_worker`/`audit_pipe`/`audit_trigger`) sont du code mort à l'exécution. Sans
+`AUDIT`, ces fichiers (`optional audit`) ne sont plus compilés ; les crochets des
+appelants (`kern_descrip.c`, `coredump_vnode.c`, `kern_prot.c`, `kern_thread.c`) sont
+compilés **hors** `#ifdef AUDIT` (donc disparaissent), et `audit_syscalls.c` (toujours
+compilé) fournit ses **stubs** pour `audit`/`auditon`/`getaudit`/`setaudit`. Effet :
+−177 976 o (−1,75 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS touchés : le noyau de base, la pile réseau,
+ZFS, ni le mécanisme de récupération. Le boot environment `avant-soustraction-audit` et le
+`GENERIC` packagé (AUDIT inclus) permettent le retour arrière si l'audit redevient
+nécessaire.
+
+Passe 25 : retrait du **cadre MAC** (`MAC`, TrustedBSD Mandatory Access Control). Ce cadre
+fournit les crochets qui permettent de charger des **politiques** de sécurité
+(`mac_biba`, `mac_mls`, `mac_seeotheruids`, `mac_veriexec`…). Or **aucune politique MAC
+n'est compilée** sur la cible (`config -x` n'en liste aucune) : le cadre seul, sans
+politique, est **inerte** (les crochets parcourent une liste vide à chaque appel). Sans
+`MAC`, les fichiers `optional mac` (`mac_framework.c`, `mac_cred.c`, `mac_vfs.c`,
+`mac_inet.c`, `mac_process.c`, `mac_syscalls.c`-policies…) ne sont plus compilés ; les
+appels `mac_*` des ~100 fichiers appelants sont compilés **hors** `#ifdef MAC` (donc
+disparaissent), et `mac_syscalls.c` (toujours compilé, `standard`) fournit ses **stubs**
+pour `__mac_get_*`/`__mac_set_*`/`mac_syscall`. Effet : −365 016 o (−3,66 %) — l'un des
+plus gros gains unitaires récents. Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`, pool ZFS monté, tous les systèmes de fichiers montés). NE SONT PAS
+touchés : le noyau de base, la pile réseau, ZFS, **l'isolation par identifiants**
+(`uid`/`gid`, `priv(9)`), ni le mécanisme de récupération. Le boot environment
+`avant-soustraction-mac` et le `GENERIC` packagé (MAC inclus) permettent le retour
+arrière si une politique MAC (p. ex. `mac_veriexec`) redevient nécessaire.
+
+Passe 26 : retrait de **`procfs`** (`PROCFS`), le système de fichiers historique monté sur
+`/proc` (état des processus : `/proc/<pid>/{regs,mem,map,status,…}`). Il n'est **pas
+monté** sur la cible (`mount` ne montre que ZFS, `devfs` et le FAT EFI), et les outils de
+la base n'en dépendent plus : `ps`/`top`/`fstat` passent par `kvm(3)`/`sysctl`, `procstat`
+par `libprocstat`. Sans `PROCFS`, les fichiers `fs/procfs/*.c` (`optional procfs`) ne sont
+plus compilés (vérifié : aucun objet `fs/procfs/` dans `$OBJDIR`, `config -x` sans
+`PROCFS`). Effet : −2 104 o (−0,02 %) — gain faible car `procfs` est un petit système de
+fichiers (l'essentiel de son empreinte n'apparaît qu'avec l'info de debug). `PSEUDOFS`
+est **conservé** (socle du montage pseudo-fs, requis par `devfs`/`fdescfs`). Boot propre
+(`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS
+touchés : ZFS, `devfs`, `MSDOSFS`, ni le mécanisme de récupération. Le boot environment
+`avant-soustraction-procfs` et le `GENERIC` packagé (PROCFS inclus) permettent le retour
+arrière.
+
+Passe 27 : retrait des **fonctions UFS optionnelles** non utilisées — quotas (`QUOTA`),
+journalisation `gjournal` (`UFS_GJOURNAL`), ACL POSIX en inode (`UFS_ACL`) et index des
+grands répertoires (`UFS_DIRHASH`). La cible monte **ZFS** en racine (et le FAT EFI) ;
+UFS/FFS n'est conservé que comme repli. Aucun de ces quatre mécanismes n'est sollicité :
+pas de quota sur ZFS, pas de `gjournal`, et **ZFS utilise sa propre implémentation d'ACL**
+(`zfs_acl.c`), indépendante du `#ifdef UFS_ACL`. Vérifié : tous les consommateurs de ces
+symboles sont internes à `ufs/` ou à NFS/ext2fs (non compilés). Effet : −79 584 o
+(−0,83 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool
+ZFS monté, système de fichiers intègres). NE SONT PAS touchés : ZFS et ses ACL, `devfs`,
+`MSDOSFS`, le code UFS/FFS de **base** (repli `md`), ni le mécanisme de récupération. Le
+boot environment `avant-soustraction-ufs-opts` et le `GENERIC` packagé permettent le
+retour arrière.
+
+Passe 28 : retrait des **framebuffers non utilisés** `vt_efifb` (framebuffer EFI/UEFI) et
+`vt_simplefb` (framebuffer « simple » issu du device-tree), tous deux activés par
+`std.dev`. Sur la cible, le `dmesg` montre sans ambiguïté que la console virtuelle `vt`
+est fournie par `virtio_gpu` : « `VT: init without driver.` » puis
+« `VT: initialize with new VT driver "virtio_gpu".` ». Ni `vt_efifb` (démarrage QEMU
+`virt` sans GOP/UEFI) ni `vt_simplefb` (aucun nœud `simple-framebuffer` dans le
+device-tree) ne sont donc attachés. Vérifié : `config -x` ne contient plus ni `vt_efifb`
+ni `vt_simplefb` ; `kldstat` n'en montre aucune trace ; le VT reste piloté par
+`virtio_gpu`. Effet : −400 o (−0,004 %) — gain marginal, ces deux pilotes de trame étant
+très petits. Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool
+ZFS monté avec ses 11 points de montage). NE SONT PAS touchés : `vt` (console),
+`kbdmux`, `sysmouse`, `virtio_gpu`, le chargeur, ni le mécanisme de récupération. Le boot
+environment `avant-soustraction-framebuffer` et le `GENERIC` packagé permettent le retour
+arrière.
+
+Passe 29 : retrait du framework **`iflib`**. `iflib` est le socle commun aux pilotes de
+NIC PCI/PCIe récents (anneaux de files, gestion des descripteurs, interopération `ifnet`).
+Il devenait **orphelin** : tous ses consommateurs (`em`, `ix`, `ice`, `enic`, `bnxt`,
+`igc`, `ixl`, `oce`, `vmx`…) avaient déjà été retirés aux passes 3, 5 et 8, et le seul
+réseau de la cible — virtio-net (`vtnet`) — ne s'appuie pas dessus. Vérifié : dans
+`sys/conf/files`, `iflib` n'apparaît que comme dépendance de pilotes déjà `nodevice` ;
+aucun pilote compilé n'inclut `dev/iflib/iflib.h` ; `config -x` du noyau reconstruit ne
+contient plus `iflib`. Effet : −27 368 o (−0,29 %), la suppression des fichiers
+`dev/iflib/*` retirant la totalité du framework. Boot propre (`uname -i` → `MIRAI`, 0
+erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS touchés : `ether`/`vlan`
+(`ifnet` de base), `bpf` (requis par DHCP), `virtio`/`vtnet`, la pile réseau, ni le
+mécanisme de récupération. Le boot environment `avant-soustraction-iflib` et le `GENERIC`
+packagé permettent le retour arrière.
+
+Passe 30 : retrait du **bus I2C embarqué** (`iicbus` et `iic`). Ce sont les bus des
+périphériques *intégrés* des plateformes SoC (device-tree), par opposition à un bus
+ACPI/PCI. La cible QEMU aarch64 « virt » s'énumère **exclusivement** par ACPI + PCI : le
+`dmesg` ne montre aucun attachement `iic`, aucun nœud ACPI ne décrit de contrôleur I2C, et
+les périphériques qui l'utilisaient (capteurs, EEPROM `icee`, multiplexeur `iicmux`) ont
+été retirés aux passes 6 et 7. Effet : −73 152 o (−0,77 %), le framework `dev/iicbus/*`
+comportant plusieurs fichiers (bus, `iiconf`, `iic_recover_bus`). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS touchés :
+`acpi`, `pci`, `uart`, `usb`/`xhci`, `virtio`, ZFS, le réseau ni le mécanisme de
+récupération. Le boot environment `avant-soustraction-plateforme` et le `GENERIC` packagé
+permettent le retour arrière.
+
+Passe 30 (suite, éléments écartés) : lors de la préparation de cette passe, `clk`, `phy`,
+`regulator` et `gpio` — qui semblaient également retirables (aucun attachement au
+`dmesg`) — se sont révélés **non retirables** : leur retrait casse le **lien du noyau**,
+car des pilotes compilés les référencent (`generic_xhci_fdt.c` → `phy_get` ; des pilotes
+FDT/ACPI → `clk_*`, `regulator_*`, `gpio_pin_*`). Le framework `fdt` étant `standard` sur
+arm64, ces quatre-là restent dans `MIRAI` (voir « Éléments examinés mais non retenus »).
+Seul le sous-ensemble `iicbus`/`iic`, vérifié sans consommateur compilé, a été retenu.
+
+Passe 31 : retrait de deux **modes d'amorçage alternatifs** non utilisés par la cible :
+`MD_ROOT` (monter la racine depuis une image préchargée sur disque mémoire `md(4)`) et
+`LINUX_BOOT_ABI` (amorçage via la commande `booti` d'U-Boot, image au format arm64-boot).
+La cible démarre en réalité depuis un disque virtio-blk `vtbd0` par le chargeur FreeBSD,
+la racine ZFS étant montée via `vfs.root.mountfrom` = `zfs:zroot/ROOT/default` ; aucun
+U-Boot n'intervient. Vérifié : `MD_ROOT` n'apparaît que dans `dev/md/md.c` (blocs `#ifdef
+MD_ROOT`), `LINUX_BOOT_ABI` que dans `arm64/arm64/machdep_boot.c` et `locore.S` (blocs
+`#if defined(LINUX_BOOT_ABI) …`). Effet : −144 o (−0,002 %) — gain très faible, ces deux
+options ne gardant que de courts chemins d'amorçage. Boot propre (`uname -i` → `MIRAI`, 0
+erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS touchés : `device md`
+(disque mémoire normal), ZFS, `virtio_blk`, le chargeur, la console ni le mécanisme de
+récupération. Le boot environment `avant-soustraction-amorcage` et le `GENERIC` packagé
+permettent le retour arrière.
+
+Passe 32 : retrait du framework d'**extensibilité TCP** `TCP_HHOOK` (hhook(9)). Il ouvre
+des points d'entrée (« est_in »/« est_out ») auxquels des greffons externes s'attachent
+pour observer ou influencer les connexions TCP établies. Aucun consommateur n'est compilé
+sur la cible : les modules de contrôle de congestion « khelp » qui s'y branchent
+(`cc_cdg`/`cc_chd`/`cc_hd`/`cc_vegas`, `h_ertt`) sont des modules (`optional … tcp_hhook`)
+absents du noyau ; le seul CC compilé, CUBIC, ne dépend pas de hhook. Vérifié : toutes les
+références à `TCP_HHOOK` (`netinet/tcp_var.h`, `tcp_subr.c`, `tcp_input.c`, `tcp_output.c`,
+`tcp_stacks/*`) sont sous `#ifdef TCP_HHOOK`. Effet : −160 o (−0,002 %) — gain faible, le
+mécanisme ne représentant que des points de branchement. Boot propre (`uname -i` → `MIRAI`,
+0 erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS touchés : la pile TCP/IP
+(`INET`/`INET6`), CUBIC, `vtnet`, le réseau ni le mécanisme de récupération. Le boot
+environment `avant-soustraction-tcphhook` et le `GENERIC` packagé permettent le retour
+arrière.
+
+### Passe 33 — support NUMA (`NUMA`)
+
+Passe 33 : retrait du support **Non-Uniform Memory Architecture** (`NUMA`). Cette option
+découpe la mémoire en *domaines* (`vm_ndomains`), rattache chaque segment physique à un
+domaine (`vm_phys_segs[].domain`), sélectionne les politiques d'allocation par domaine et
+lit les *Proximity Domains* ACPI (SRAT / méthode `_PXM`). Sur la cible QEMU `virt`
+(aarch64), le firmware n'expose qu'**un seul** domaine : `vm.ndomains` vaut 1 et tout le
+code NUMA est inerte (vérifié après boot : `sysctl vm.ndomains` → 1). Contrôle des
+consommateurs compilés : toutes les références sont sous `#ifdef NUMA`, avec un repli
+`#else`/`#ifndef NUMA` là où c'est nécessaire (`vm/vm_domainset.c`, `vm/uma_core.c`), et
+`vm_ndomains` reste déclaré **inconditionnellement** (`vm/vm.h`). Les autres occurrences
+(`amd64/*`, `dev/cxgbe`, `dev/mlx5`, `dev/wg`, `net/iflib.c`, `kern/uipc_ktls.c`,
+`net/ieee8023ad_lacp.c`) ne sont pas compilées dans `MIRAI`. Effet : −608 o (−0,006 %) —
+gain faible, l'essentiel du coût vivant dans `UMA`/`vm_phys` dont les branches NUMA ne
+représentent que quelques centaines d'octets de code inerte. Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage ZFS). NE SONT PAS
+touchés : l'allocation mémoire, `UMA`, la pagination, l'ACPI (`acpi_iort.c`/`acpi.c`
+gardent leur chemin mono-domaine) ni le SMP. Le boot environment `avant-soustraction-numa`
+et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 34 — vidage mémoire chiffré (`EKCD`)
+
+Passe 34 : retrait du **chiffrement des vidages mémoire** (`EKCD`, *Encrypted Kernel Crash
+Dumps*). Cette option ajoute une saisie de phrase de passe au `ddb`, la dérivation d'une
+clé et le chiffrement des blocs lors d'un `dump`/`textdump`, afin qu'un vidage ne soit pas
+exploitable en clair. Sur un noyau de **développement en VM**, ce chiffrement n'est pas
+utilisé : les vidages (rares, produits lors d'un diagnostic) restent confinés au disque de
+la VM locale. Contrôle des consommateurs compilés : les seules références sont dans
+`kern/kern_shutdown.c`, toutes sous `#ifdef EKCD` (les occurrences dans
+`ddb/db_textdump.c` ne sont que des commentaires — non compilées). Effet : −528 o
+(−0,006 %). Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`,
+11 points de montage ZFS). NE SONT PAS touchés : le mécanisme de vidage (`dumpon`,
+`textdump`, noyau de secours) ni la récupération. Le boot environment
+`avant-soustraction-ekcd` et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 35 — discipline PPS (`PPS_SYNC`)
+
+Passe 35 : retrait de la **discipline noyau du signal PPS** (`PPS_SYNC`, *Pulse Per
+Second*). Cette option permet d'injecter un front matériel (typiquement issu d'un
+récepteur GPS) dans la boucle de temps via `hardpps()`, pour asservir l'horloge bien plus
+finement que ne le fait NTP seul. La cible QEMU `virt` n'expose **aucune** source PPS
+(pas de `device pps` — `optional pps`, `dev/ppbus/pps.c` — dans `MIRAI`), et une horloge de
+développement n'a pas besoin d'asservissement sub-microseconde. Contrôle des consommateurs
+compilés : toutes les références (`kern/kern_ntptime.c`, `kern/kern_tc.c`) sont sous
+`#ifdef PPS_SYNC`. Effet : −1 136 o (−0,012 %). Boot propre (`uname -i` → `MIRAI`,
+0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage ZFS). NE SONT PAS touchés : NTP
+(`ntp_adjtime`), la boucle de temps (`kern_tc.c`), les compteurs matériels ni la
+synchronisation à l'amorçage. Le boot environment `avant-soustraction-pps` et le `GENERIC`
+packagé permettent le retour arrière.
+
+### Passe 36 — chaînes de messages d'erreur étendus (`EXTERR_STRINGS`)
+
+Passe 36 : retrait des **chaînes de messages d'erreur étendus** (`EXTERR_STRINGS`). Le
+cadre « extended error » de FreeBSD 15.1 (`sys/exterrvar.h`) attache à chaque erreur, en
+plus du `errno`, une **catégorie**, des paramètres et — sous cette option — une
+**description lisible** (`SET_ERROR_MSG(mmsg)` → `mmsg`). Sans l'option, la macro vaut
+`NULL` : le **cadre** reste entièrement fonctionnel (codes, catégories, `kexterr`,
+remontée vers l'utilisateur via `ktrexterr`), seules les chaînes libellés embarquées
+disparaissent. Sur un noyau de dev, ces libellés sont superflus (les messages se lisent
+directement dans les sources). Contrôle des consommateurs compilés : la seule référence
+est `sys/exterrvar.h` (définition de macro unique, aucun `#ifdef` de code fonctionnel
+ailleurs). Effet : −4 096 o (−0,043 %) — gain net, symbole d'une table de chaînes
+constantes retirée. Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`, 11 points de montage ZFS). NE SONT PAS touchés : le cadre `exterr`, la
+gestion d'erreurs, `errno`, la journalisation ni la récupération. Le boot environment
+`avant-soustraction-exterr` et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 37 — capture de piles noyau `stack(9)` (`STACK`)
+
+Passe 37 : retrait du cadre **stack(9)** (`STACK`). Il fournit `stack_create`/
+`stack_save`/`stack_print` : capture et impression de piles d'appel noyau par les
+sous-systèmes de **diagnostic** — `WITNESS`, `DDB`/`KDB`, `sleepqueue` (turnstiles), le
+raccourci `^T` (`tty_info`), `fail(9)`, `UMA` sous `INVARIANTS`. Sur le noyau de
+**production** `MIRAI`, aucun de ces consommateurs n'est compilé : `WITNESS`, `DDB` et
+`INVARIANTS` vivent exclusivement dans `MIRAI_DEBUG` (règle 4 « séparer debug et
+production »). Contrôle des consommateurs compilés : toutes les références
+(`kern/subr_sleepqueue.c`, `kern/kern_proc.c`, `kern/subr_kdb.c`, `kern/tty_info.c`,
+`kern/kern_fail.c`, `vm/uma_core.c`, `sys/sleepqueue.h`) sont sous `#ifdef STACK` (ou
+`#if defined(STACK) || defined(DDB)`). Effet : −1 328 o (−0,014 %). Boot propre
+(`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage ZFS). NE
+SONT PAS touchés : `KDB` (toujours présent), la pile noyau elle-même, le crash dump,
+DTrace (`KDTRACE_HOOKS`) ni la récupération. Le boot environment
+`avant-soustraction-stack` et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 38 — limitation de débit TX TCP (`RATELIMIT`)
+
+Passe 38 : retrait de l'option **`RATELIMIT`** (limitation de débit TX de la pile TCP).
+Elle embarque `netinet/tcp_ratelimit.c` — tables de débits par interface, recherche du débit
+matériel le plus proche (`tcp_find_suitable_rate`) et arbre `net.inet.tcp.rl` — et ajoute
+des champs de débit à `struct inpcb` (`#ifdef RATELIMIT`). Elle est **héritée de
+`std.azure`** (famille *Microsoft Azure*, incluse par `GENERIC`), au même titre que
+`KERN_TLS` retiré en passe 22 : la cible est QEMU « virt », pas Azure. Le NIC y est
+**virtio-net** (`vtnet0`), qui n'annonce **pas** la capacité de limitation matérielle
+(`IFCAP_TXRTLMT`) : tout le code de délestage/pacing matériel est inerte. Contrôle des
+consommateurs compilés : `rack`/`bbr` — les seuls stacks TCP qui exploitent ces tables de
+débits — ne sont **pas** compilés (`optional … tcp_rack`/`tcp_bbr`) ; les seules références
+(`netinet/in_pcb.c`, `netinet/ip_output.c`) sont sous `#ifdef RATELIMIT`, et
+`netinet/tcp_ratelimit.h` fournit des **stubs inline** quand l'option est absente
+(« Do nothing if RATELIMIT is not defined »). Effet : −13 000 o (−0,138 %) — le fichier
+`tcp_ratelimit.c` (`optional ratelimit`) n'est plus compilé, les champs de débit d'`inpcb`
+disparaissent et le message d'amorçage « TCP_ratelimit: Is now initialized » s'efface. Boot
+propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage
+ZFS). NE SONT PAS touchés : la pile TCP/IP (`INET`/`INET6`), CUBIC, le *pacing* logiciel du
+stack TCP par défaut, `vtnet`/`iflib` ni la récupération. Le boot environment
+`avant-soustraction-ratelimit` et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 39 — contournements d'errata CPU Cavium ThunderX (`THUNDERX_PASS_1_1_ERRATA`)
+
+Passe 39 : retrait de l'option **`THUNDERX_PASS_1_1_ERRATA`** (héritée de `std.cavium`).
+Elle active les contournements d'errata **matériels** des CPU **Cavium ThunderX**
+(pass 1.0/1.1) via la macro `CPU_MATCH_ERRATA_CAVIUM_THUNDERX_1_1`. La cible n'embarque
+**aucun** CPU Cavium : QEMU/HVF expose un cœur ARM « virt » (et, en natif, un cœur Apple
+Silicon). Sans l'option, `arm64/include/cpu.h` définit la macro à la **constante `0`** ;
+les deux seuls sites compilés deviennent donc du **code mort** éliminé à la compilation :
+l'avertissement « WARNING: ThunderX Pass 1.1 detected » (et sa chaîne) dans
+`arm64/arm64/identcpu.c`, et le contournement des erratum GICv3 22978/23154 dans
+`arm64/arm64/gic_v3.c` (séquence `nop`×9 + `mrs ICC_IAR1_EL1` + `dsb sy` dans le **chemin
+d'acquittement d'interruption**, remplacée par la lecture normale d'`IAR1`). Les autres
+références (`arm64/cavium/thunder_pcie_*.c`) sont `optional` sur `SOC_CAVM_THUNDERX`, déjà
+retiré avec la famille des plateformes SoC : elles ne sont pas compilées. Effet mesuré :
+**+8 o (0,000 %)** — impact **taille neutre** (le code mort retiré, chaîne d'avertissement
+comprise, est compensé par le réalignement des sections) ; le bénéfice est **qualitatif**
+(chemin d'interruption GICv3 allégé de la séquence d'errata inutile sur la cible). Boot
+propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage
+ZFS, aucune mention « ThunderX » au `dmesg`). NE SONT PAS touchés : le support **GICv3**
+lui-même, la détection de CPU (`identcpu`) ni aucun autre errata. Le boot environment
+`avant-soustraction-thunderx` et le `GENERIC` packagé permettent le retour arrière.
+
+### Passe 40 — couche de compatibilité Linux (LinuxKPI) orpheline (`COMPAT_LINUXKPI`)
+
+Passe 40 : retrait de **`COMPAT_LINUXKPI`**, l'émulation de l'API interne du noyau Linux
+(`compat/linuxkpi/common/src/linux_*.c`, ≈30 objets : kthreads, kobjects, slab,
+workqueues, `sk_buff`, IDR/xarray, RCU, hrtimer, tasklets, shims PCI/USB/ACPI…). C'est
+l'infrastructure commune des **pilotes Linux portés** (DRM, Wi-Fi `iwlwifi`/`rtw88`/
+`rtw89`/`mt76`, `mlx5`) — héritée ici de `std.azure:7`, comme `KERN_TLS` (passe 22) et
+`RATELIMIT` (passe 38). La cible n'en héberge **aucun** consommateur : aucun pilote DRM
+n'est compilé (la couche graphique externe `drm-kmod` n'appartient pas au noyau de base),
+les pilotes Wi-Fi Linux sont `optional … wlan` et la famille 802.11 a été retirée
+(passe 21), `mlx5`/`mlxfw` ont été retirés avec les NIC filaires non-virtio (passe 8), et
+`dev/iicbus/*`/`dev/backlight/*` (déclarés `… | compat_linuxkpi`) ne sont plus compilés
+(`iicbus` retiré en passe 30, `backlight` absent). Vérifié sur les sources `releng/15.1` :
+**aucun** fichier compilé n'inclut un en-tête LinuxKPI (`grep -rl "#include <linuxkpi/"`
+ne renvoie rien hors `compat/linuxkpi` lui-même), et `config -x` ne contient ni `drm`, ni
+`iwl`, ni `rtw`, ni `mt76`, ni `ath`. **Correction** d'une justification antérieure : la
+passe 16 avait conservé cette option en la croyant « requise par le pilote DRM
+`virtio_gpu`/VT » ; or `virtio_gpu` (`dev/virtio/gpu/virtio_gpu.c`) est un pilote `vt`
+**natif** (il inclut `dev/vt/vt.h`/`vt_fb.h`/`fb_if.h`, pas LinuxKPI). Effet mesuré :
+**−310 992 o (−3,30 %)** — le plus gros gain depuis la passe 5, par suppression de ≈30
+objets `linux_*.o` et des quelques `dev/iicbus/*` tirés par le `| compat_linuxkpi`. Boot
+propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage
+ZFS, option absente de `config -x` : 61 → 60 `options`). NE SONT PAS touchés : **OpenZFS**
+(qui embarque ses **propres** en-têtes de compatibilité Linux, `os/linux/*`, indépendants
+de LinuxKPI), la console `vt`/`virtio_gpu`, la pile réseau, `uart`/`usb`/`virtio`, ni la
+récupération. Le boot environment `avant-soustraction-linuxkpi` et le `GENERIC` packagé
+permettent le retour arrière.
+
+### Passe 41 — routage avancé inutilisé (`ROUTE_MPATH`, `FIB_ALGO`)
+
+Passe 41 : retrait de deux options de **routage avancé**, activées par `std.arm64:17-18`,
+sans usage sur la cible — dont la table de routage se limite à `vtnet0`/`lo0` et à une
+route par défaut. **`ROUTE_MPATH`** (routage multipath : plusieurs nexthops par route,
+groupes de nexthops `nhgrp`, sélection pondérée par `flowid`, `NET_RT_NHGRP`) compile
+`net/route/nhgrp.c` + `nhgrp_ctl.c` et des branches dans `route_ctl.c`/`rtsock.c`/
+`nhop.c`/`in_pcb.c`/`nd6.c`… ; **`FIB_ALGO`** (FIB modulaire, algorithmes enfichables type
+DXR) compile `net/route/fib_algo.c`, `netinet/in_fib_algo.c`, `netinet6/in6_fib_algo.c`
+et les branches `#ifdef FIB_ALGO` de `route_tables.c`/`in_fib.c`/`in6_fib.c` — ces deux
+derniers fournissent un **repli `#ifndef FIB_ALGO`** qui interroge directement le RIB
+(`rib_lookup`). Vérifié : chaque symbole de `nhgrp`/`fib_algo` n'est référencé que sous le
+même `#ifdef` que celui qui le définit (`destroy_ctl`/`nhop_ref_any` ont un `#else` sans
+multipath ; `nhgrp_dump_sysctl` → `ENOTSUP`), et la recherche de route de repli couvre
+`INET`/`INET6`. Effet mesuré : **−17 800 o (−0,196 %)**. Boot propre (`uname -i` → `MIRAI`,
+0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage ZFS, options absentes de
+`config -x`) et **route par défaut toujours présente** (`netstat -rn`). NE SONT PAS
+touchés : la pile de routage de base (`net/route.c`, `net/route/route_ctl.c`, le RIB),
+`INET`/`INET6`, `vtnet`/`iflib`, le cache de routes, ni la récupération. Le boot
+environment `avant-soustraction-routage` et le `GENERIC` packagé permettent le retour
+arrière.
+
+### Éléments examinés mais non retenus
+
+Certaines familles repérées comme candidates ont été **écartées** après vérification des
+dépendances (retrait non propre ou fonctionnalité requise par la cible). Les retirer
+casserait soit le lien, soit une fonction nécessaire — elles **restent** donc dans
+`MIRAI` :
+
+- **`crypto` (OpenCrypto)** — requis par **ZFS** (`crypto_os.c`) : le framework de
+  chiffrement ne peut pas être retiré tant que ZFS est en racine (cf. passe 22, qui
+  retire seulement `KERN_TLS`).
+- **`coresight`** — déclaré `standard` dans `files.arm64` (support de débogage matériel
+  ARM) : non retirable par KCONF.
+- **`HWPMC_HOOKS`** (profilage matériel) — examiné en 2026-12-11 comme famille
+  soustractive : le retrait casse la compilation de `sys/arm/arm/pmu.c` (compilé
+  `standard` pour arm64), qui réutilise sa variable locale `r` **uniquement** sous
+  `#ifdef HWPMC_HOOKS` (`-Werror` → *variable set but not used*). Un retrait propre
+  exigerait **un patch de la source amont**, ce que le projet évite (principe 2) ; la
+  famille est donc conservée.
+- **`NETLINK`** (famille de sockets `AF_NETLINK`) — examiné en 2026-12-11 : le retrait
+  casse la compilation de `netlink_glue.c` (compilé `standard` dans `files`), dont le
+  chemin de repli `#ifndef NETLINK` référence `get_stub_writer`, **non déclaré** hors
+  `NETLINK` dans cette révision (`-Werror` → *implicit function declaration*). Là encore,
+  un retrait propre exigerait un patch amont : la famille reste.
+- **`KTRACE`** (traçage d'appels-système `ktrace(2)`/`utrace(2)`) — examiné en
+  2026-12-12 : les sites d'appel compilés des `ktr*` sont bien sous `#ifdef KTRACE` et
+  `kern/kern_ktrace.c` est gardé proprement (le retrait réduit les syscalls 63/64 à
+  `ENOSYS`), mais le retrait casse la compilation de `kern/subr_syscall.c` : son appel
+  **inconditionnel** `exterr_copyout(td)` (l. 213) n'obtient la déclaration `<sys/uio.h>`
+  (l. 87) que **transitivement** via `#include <sys/ktrace.h>`, lui-même placé dans un
+  `#ifdef KTRACE`. Hors `KTRACE`, `subr_syscall.c` ne voit plus `exterr_copyout`
+  (`-Werror` → *implicit function declaration*). Un retrait propre exigerait de sortir
+  `#include <sys/uio.h>` de son `#ifdef` — **patch de la source amont** que le projet
+  évite (principe 2) ; l'option reste donc dans `MIRAI`.
+- **`clk`, `phy`, `regulator`, `gpio`** (frameworks de plateforme embarquée : horloges,
+  PHY, régulateurs, GPIO) — examinés en 2026-12-11 (cf. passe 30) : bien qu'aucun ne
+  s'attache au boot de la cible ACPI/PCI, leur retrait casse le **lien du noyau** — des
+  pilotes **compilés** les référencent : `generic_xhci_fdt.c` appelle `phy_get`/
+  `phynode_*`, et des pilotes FDT/ACPI appellent `clk_*`, `regulator_*`, `gpio_pin_*`.
+  Le framework `fdt` étant `standard` sur arm64, ces quatre `device` ne sont pas
+  retirables par KCONF sans patch amont : ils restent. (Seul `iicbus`/`iic`, sans
+  consommateur compilé, a pu être retiré — c'est la passe 30.)

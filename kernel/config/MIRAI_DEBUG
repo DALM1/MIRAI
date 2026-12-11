@@ -1,0 +1,35 @@
+#
+# MIRAI_DEBUG — configuration de debug kernel
+#
+# Base : MIRAI (production) + instrumentation ciblée pour la Phase 1.
+# Cette configuration ne doit jamais devenir le noyau par défaut d'une machine
+# de référence : elle sert au diagnostic, à l'étude et à la collecte de traces.
+#
+# Build :
+#   cd /usr/src
+#   make -j$(sysctl -n hw.ncpu) buildkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI_DEBUG
+#   make installkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI_DEBUG INSTKERNNAME=kernel.MIRAI_DEBUG
+#
+# Repli :
+#   kernel="kernel.MIRAI"        dans /boot/loader.conf pour revenir au noyau stable
+#
+
+include MIRAI
+
+ident		MIRAI_DEBUG
+
+# ---------------------------------------------------------------------------
+# Déjà fourni par GENERIC (via sys/arm64/conf/std.arm64) — ne pas redéclarer.
+# Vérifié au boot sur le noyau MIRAI (kern.conftxt) : KDB, KDB_TRACE,
+# KDTRACE_HOOKS, KDTRACE_FRAME, DDB_CTF, INCLUDE_CONFIG_FILE.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Delta réel de MIRAI_DEBUG par rapport à MIRAI : le débogueur interactif DDB.
+#
+# DDB n'est pas dans GENERIC. Sans lui, KDB n'a aucun backend : au boot,
+# `debug.kdb.available` reste vide et `debug.kdb.enter` n'ouvre rien. Avec DDB,
+# KDB expose « ddb » et permet le trace, les breakpoints, l'attache post-panic
+# et l'analyse de vmcore (via kgdb côté hôte).
+# ---------------------------------------------------------------------------
+options 	DDB

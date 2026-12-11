@@ -1,0 +1,35 @@
+# Artefacts de build
+build/
+obj/
+*.o
+*.a
+*.so
+*.core
+*.ko
+*.kld
+
+# Artefacts de VM (voir MIRAI_VM_DIR — par défaut hors dépôt : ~/.mirai/vm)
+*.qcow2
+*.raw
+*.img
+*.iso
+*.xz
+efi-vars.fd
+
+# Environments locaux
+.env
+.venv/
+_build/
+deps/
+*.beam
+erl_crash.dump
+
+# Outils / éditeurs
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/
+compile_commands.json
+.cache/
+ccache/

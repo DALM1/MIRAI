@@ -1,0 +1,1064 @@
+#
+# MIRAI — configuration du kernel (KERNCONF)
+#
+# Base : FreeBSD 15.1-RELEASE (releng/15.1)
+# Position : Phase 1, étape 1 — dérivé strict de GENERIC.
+#
+# Principe directeur : SOUSTRACTIF AVANT ADDITIF.
+# On part de GENERIC, on retire ce qui est inutile à la cible, on mesure, et
+# seulement ensuite on ajoute. Chaque écart doit être justifié dans ce fichier
+# et dans kernel/config/README.md, avec un impact mesuré (taille, temps de boot,
+# empreinte mémoire, surface d'attaque).
+#
+# Le noyau produit s'identifie comme « MIRAI » (visible dans uname -i / dmesg).
+#
+# Build (aarch64) :
+#   cd /usr/src
+#   make -j$(sysctl -n hw.ncpu) buildkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI
+#   make installkernel TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI
+#
+# Build (x86_64) :
+#   make -j$(sysctl -n hw.ncpu) buildkernel KERNCONF=MIRAI
+#   make installkernel KERNCONF=MIRAI
+#
+# Build de debug (instrumentation complète, jamais en production) :
+#   make buildkernel KERNCONF=MIRAI DEBUG=-g
+#
+# ---------------------------------------------------------------------------
+# Étape 1 : aucune soustraction tant que la référence n'est pas mesurée.
+# ---------------------------------------------------------------------------
+
+include GENERIC
+
+ident		MIRAI
+
+# ---------------------------------------------------------------------------
+# Étape 2 (phase 1, à compléter quand les sources sont en place)
+# ---------------------------------------------------------------------------
+# Retirer ici, une par une, les options et pilotes non nécessaires, en mesurant
+# l'effet de chaque retrait (procédure : kernel/config/README.md ; relevé :
+# tools/kernel-measure.sh, via `mirai-dev.sh measure <label>`) :
+#
+#   - pilotes de périphériques absents de la cible (stockage historique,
+#     cartes réseau non utilisées, contrôleurs obsolètes) ;
+#   - systèmes de fichiers non utilisés ;
+#   - options d'instrumentation et de compatibilité non nécessaires en
+#     production (les garder dans une configuration de debug dédiée) ;
+#   - options de débogage lourdes hors build de debug.
+#
+# Toute ligne ajoutée ici suit la forme :
+#   nodevice  <nom>
+#   nooptions <NOM>
+#
+# Ne jamais retirer une option dont dépend le boot, ZFS, le réseau ou le
+# mécanisme de récupération. En cas de doute : ne pas retirer, mesurer d'abord.
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 1 — 2026-12-11 : USB_DEBUG
+# ---------------------------------------------------------------------------
+# `USB_DEBUG` n'est qu'une option d'instrumentation du sous-système USB
+# (journaux de mise au point, compteurs) : elle n'a aucun effet sur le
+# fonctionnement des périphériques USB. La règle 4 (kernel/config/README.md)
+# réserve cette instrumentation au noyau de debug `MIRAI_DEBUG`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	USB_DEBUG
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 2 — 2026-12-11 : HID_DEBUG
+# ---------------------------------------------------------------------------
+# `HID_DEBUG` (défini dans sys/arm64/conf/std.dev) n'active que des messages de
+# mise au point du sous-système HID (`#ifdef HID_DEBUG` dans sys/dev/hid/*.c).
+# Il n'a aucun effet sur le fonctionnement des périphériques HID. L'amont le
+# retire déjà dans `sys/conf/std.nodebug` (`nooptions HID_DEBUG`) : c'est une
+# option de debug, à réserver à MIRAI_DEBUG (règle 4).
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	HID_DEBUG
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 3 — 2026-12-11 : em (Intel PRO/1000)
+# ---------------------------------------------------------------------------
+# `em` pilote les cartes réseau Intel PRO/1000 (e1000/e1000e). La cible de
+# développement (VM QEMU aarch64 « virt ») n'expose qu'une carte virtio-net,
+# vue comme `vtnet0` ; aucun matériel Intel e1000 n'est présent. Le pilote est
+# donc une surface morte pour la cible.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	em
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 4 — 2026-12-11 : axa (NIC AMD Opteron A1100)
+# ---------------------------------------------------------------------------
+# `axa` pilote la carte réseau intégrée de la plateforme AMD Opteron A1100
+# (Seattle). Absente de la cible (VM QEMU aarch64 « virt », réseau virtio-net
+# `vtnet0`) : pilote mort pour la cible.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	axa
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 5 — 2026-12-11 : cartes réseau filaire non-virtio
+# ---------------------------------------------------------------------------
+# Tous les pilotes NIC filaire de GENERIC qui ne sont pas virtio-net sont
+# absents du matériel de la cible (VM QEMU aarch64 « virt ») : le réseau y est
+# exclusivement virtio-net (`vtnet0`). Retirés en une passe (même sujet), ils
+# suppriment une surface morte importante. `em` et `axa` ayant déjà été retirés
+# (passes 3 et 4), il reste :
+#   - PCI/x86 : ix (Intel 10Gb), re (Realtek), msk (Marvell Yukon II),
+#     bge (Broadcom), vnic (Cavium ThunderX), al_eth (Annapurna Alpine) ;
+#   - USB : muge (Microchip LAN78xx), ure (Realtek USB) ;
+#   - NVIDIA Mellanox : mlx5, mlx5en, mlxfw (ConnectX) ;
+#   - SoC ARM : cgem (Cadence), genet (RPi4), neta (Marvell Armada),
+#     dpaa2 (NXP), enetc (NXP QorIQ), eqos (Synopsys), ffec (Freescale),
+#     awg (Allwinner).
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	ix
+nodevice	re
+nodevice	msk
+nodevice	bge
+nodevice	vnic
+nodevice	al_eth
+nodevice	muge
+nodevice	ure
+nodevice	mlx5
+nodevice	mlx5en
+nodevice	mlxfw
+nodevice	cgem
+nodevice	genet
+nodevice	neta
+nodevice	dpaa2
+nodevice	enetc
+nodevice	eqos
+nodevice	ffec
+nodevice	awg
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 6 — 2026-12-11 : pilotes de périphériques intégrés (SoC)
+# ---------------------------------------------------------------------------
+# `GENERIC` (arm64) inclut un fichier `std.<vendor>` par famille de SoC
+# (Allwinner, Annapurna, Broadcom, Marvell, NXP, Qualcomm, Rockchip, Xilinx…),
+# ce qui compile dans le noyau les pilotes des contrôleurs *intégrés* à ces
+# puces : horloges, GPIO/pinmux, I2C/SPI, RTC/watchdog, PMIC/régulateurs,
+# capteurs, PHY USB, stockage SD/MMC et Ethernet embarqué.
+#
+# La cible (VM QEMU aarch64 « virt », ACPI + virtio) n'expose AUCUN de ces
+# contrôleurs : le bus est `acpi`/`pci`, la console est un PL011, le stockage
+# est virtio-blk/virtio-scsi et le réseau virtio-net. Ces pilotes sont donc
+# une surface morte. Retirés en une passe (même sujet), avec les `options
+# SOC_*` de plateforme qui gardent le code d'attache associé (voir plus bas).
+#
+# NE SONT PAS touchés (partagés avec la cible ou la base) : `acpi`, `acpi_ged`,
+# `pl011`, `pl061`, `virtio*`/`vtnet`, `uart_ns8250`, `uart`, `pci`, `fdt*`,
+# `usb`/`xhci`/`ehci`/`ohci`/`uhci`, `bpf`, `firmware`, `hyperv`, `xz`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+
+# Horloges / contrôleurs d'interruption / DMA / reset (SoC)
+nodevice	aw_timer
+nodevice	a31_dmac
+nodevice	aw_ccu
+nodevice	aw_r_intc
+nodevice	aw_nmi
+nodevice	qcom_gcc
+nodevice	qcom_mdio
+nodevice	mv_cp110_icu
+nodevice	mv_ap806_gicp
+nodevice	mv_ap806_sei
+nodevice	al_ccu
+nodevice	al_nb_service
+nodevice	al_iofic
+nodevice	al_serdes
+nodevice	al_udma
+nodevice	rk_iodomain
+nodevice	a37x0_xtal
+nodevice	a37x0_tbg
+nodevice	a37x0_nb_periph
+nodevice	a37x0_sb_periph
+
+# GPIO / pinmux (SoC)
+nodevice	aw_gpio
+nodevice	dwgpio
+nodevice	mv_gpio
+nodevice	mvebu_pinctrl
+nodevice	a37x0_gpio
+nodevice	rk_gpio
+nodevice	rk_pinctrl
+
+# Bus I2C / SPI embarqués (SoC)
+nodevice	twsi
+nodevice	aw_rsb
+nodevice	bcm2835_bsc
+nodevice	bcm2835_spi
+nodevice	a37x0_iic
+nodevice	a37x0_spi
+nodevice	rk_i2c
+nodevice	rk_spi
+nodevice	cdnc_i2c
+nodevice	vf_i2c
+nodevice	fsliic
+
+# RTC / watchdog / capteurs (SoC)
+nodevice	aw_rtc
+nodevice	aw_wdog
+nodevice	aw_thermal
+nodevice	aw_sid
+nodevice	mv_rtc
+nodevice	mv_thermal
+nodevice	pcf8563
+nodevice	pcf85063
+
+# PMIC / régulateurs (SoC)
+nodevice	sy8106a
+nodevice	axp81x
+nodevice	fan53555
+nodevice	rk8xx
+nodevice	rk805
+nodevice	rk808
+nodevice	rk817
+nodevice	syr827
+nodevice	tcs4525
+
+# Expandeur / multiplexeur I2C (SoC)
+nodevice	tca64xx
+nodevice	pca954x
+
+# Contrôleur système (SoC, différent de `syscon` générique)
+nodevice	aw_syscon
+
+# Audio intégré (SoC)
+nodevice	a10_codec
+nodevice	a33_codec
+nodevice	a64_codec
+nodevice	aw_i2s
+
+# UART spécifiques SoC
+nodevice	uart_snps
+nodevice	uart_mu
+nodevice	uart_imx
+nodevice	uart_mvebu
+nodevice	uart_msm
+
+# PHY USB / OTG / DWC3 embarqués (SoC)
+nodevice	aw_usbphy
+nodevice	musb
+nodevice	dwcotg
+nodevice	ehci_mv
+nodevice	rk_usb2phy
+nodevice	rk_typec_phy
+nodevice	dwc3
+nodevice	aw_dwc3
+nodevice	rk_dwc3
+nodevice	tegra210_xusb_fw
+
+# Stockage SD/MMC embarqué (SoC)
+nodevice	aw_mmc
+nodevice	dwmmc
+nodevice	dwmmc_altera
+nodevice	dwmmc_hisi
+nodevice	rk_dwmmc
+nodevice	rk_emmcphy
+nodevice	sdhci
+nodevice	sdhci_xenon
+nodevice	sdhci_xilinx
+
+# Ethernet intégré sur SoC (DesignWare GMAC, SMSC, switches)
+nodevice	dwc
+nodevice	dwc_socfpga
+nodevice	dwc_rk
+nodevice	smsc
+nodevice	etherswitch
+nodevice	miiproxy
+nodevice	sff
+
+# PHY combo (SoC)
+nodevice	rk_combphy
+
+# PWM (SoC)
+nodevice	rk_pwm
+
+# Accélérateur de chiffrement matériel (SoC)
+nodevice	safexcel
+
+# Contrôleur PCI intégré (SoC)
+nodevice	al_pci
+
+# Options de plateforme SoC — chaque `options SOC_*` sélectionne le code
+# d'attache des contrôleurs intégrés d'une famille de puces. Aucune ne
+# concerne la cible « virt » (ACPI). Les retirer supprime le code de
+# plateforme associé qui resterait compilé, p. ex. `tegra_sdhci.c`
+# (`optional fdt soc_nvidia_tegra210`), qui référence les symboles `sdhci_*`.
+nooptions	SOC_ALLWINNER_A64
+nooptions	SOC_ALLWINNER_H5
+nooptions	SOC_ALLWINNER_H6
+nooptions	SOC_APPLE_T8103
+nooptions	SOC_BRCM_BCM2837
+nooptions	SOC_BRCM_BCM2838
+nooptions	SOC_BRCM_NS2
+nooptions	SOC_CAVM_THUNDERX
+nooptions	SOC_FREESCALE_IMX8
+nooptions	SOC_HISI_HI6220
+nooptions	SOC_INTEL_STRATIX10
+nooptions	SOC_MARVELL_8K
+nooptions	SOC_NVIDIA_TEGRA210
+nooptions	SOC_NXP_LS
+nooptions	SOC_ROCKCHIP
+nooptions	SOC_ROCKCHIP_RK3328
+nooptions	SOC_ROCKCHIP_RK3399
+nooptions	SOC_ROCKCHIP_RK3568
+nooptions	SOC_XILINX_ZYNQ
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 7 — 2026-12-11 : contrôleurs de bus absents de la cible
+# ---------------------------------------------------------------------------
+# Pilotes de contrôleurs restants dans GENERIC dont le matériel n'existe pas
+# sur la plateforme virtuelle (VM QEMU aarch64 « virt ») :
+#   - stockage non-virtio : ahci (SATA), mmc/mmcsd (SD/MMC, sans hôte depuis la
+#     passe 6 qui a retiré tous les contrôleurs hôtes SD/MMC) ;
+#   - bus MII : mii/miibus/mdio, plus référencés par aucun NIC (seul vtnet
+#     subsiste ; il utilise iflib, pas la couche MII) ;
+#   - USB legacy : uhci/ohci/ehci — la cible n'expose que XHCI (`qemu-xhci`) ;
+#   - netmap : framework réseau optionnel, non requis par la cible ;
+#   - audio : sound (aucune carte son dans la configuration QEMU) ;
+#   - plateforme de développement N1 SDP : pci_n1sdp, arm_doorbell, scmi
+#     (la cible « virt » s'appuie sur ACPI, pas sur cette plateforme).
+# NE SONT PAS touchés : `pci`, `acpi`, `virtio*`/`vtnet`, `scsi`
+# (`scbus`/`da`/`cd`/`pass`), `usb`/`xhci`/`usbhid`, `loop`/`ether`/`vlan`,
+# `efidev`/`efirtc`/`smbios`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	ahci
+nodevice	mmc
+nodevice	mmcsd
+nodevice	mii
+nodevice	miibus
+nodevice	mdio
+nodevice	uhci
+nodevice	ohci
+nodevice	ehci
+nodevice	netmap
+nodevice	sound
+nodevice	pci_n1sdp
+nodevice	arm_doorbell
+nodevice	scmi
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 8 — 2026-12-11 : hyperviseurs non-QEMU et NVMe
+# ---------------------------------------------------------------------------
+# La cible est QEMU/HVF (« virt »). Restent compilés deux familles inutiles :
+#   - pilotes pour d'autres hyperviseurs : VMware (`pvscsi` : PVSCSI,
+#     `vmx` : VMXNET3) et Hyper-V (`hyperv` : VMBus et ses classes) ;
+#   - stockage NVMe (`nvme`, `nvd`) : la cible n'expose que virtio-blk et
+#     virtio-scsi (le noyau racine est sur ZFS/virtio).
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	pvscsi
+nodevice	vmx
+nodevice	hyperv
+nodevice	nvme
+nodevice	nvd
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 9 — 2026-12-11 : systèmes de fichiers optique et réseau
+# ---------------------------------------------------------------------------
+# La cible monte exclusivement ZFS (racine `zroot/ROOT/default`, `zroot/*`) et
+# le système de fichiers FAT de la partition EFI (`/boot/efi`, `msdosfs`).
+# Restent compilés deux systèmes de fichiers jamais montés sur cette cible :
+#   - CD9660 (ISO 9660) : aucun lecteur optique (pas de `cd`/ATAPI en virtio) ;
+#   - NFS (NFSCL client, NFSD serveur, NFSLOCKD verrouillage, NFS_ROOT amorçage
+#     sans disque) : le réseau de la cible est `vtnet0` et aucun montage NFS
+#     n'est utilisé.
+# NE SONT PAS touchés : ZFS (racine), MSDOSFS (partition EFI `/boot/efi`),
+# UFS/FFS (repli et images mémoire), TMPFS.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	CD9660
+nooptions	NFSCL
+nooptions	NFSD
+nooptions	NFSLOCKD
+nooptions	NFS_ROOT
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 10 — 2026-12-11 : frameworks de bus de plateforme (FDT/SoC)
+# ---------------------------------------------------------------------------
+# Depuis la passe 6 (retrait des pilotes SoC), ces frameworks génériques ne
+# portent plus aucun pilote sur la cible : `kern.conftxt` les liste encore mais
+# rien ne s'y attache au boot (le `dmesg` ne montre que `acpi`/`pci` + virtio).
+# La cible « virt » s'énumère par ACPI, pas par `simplebus`/FDT : aucune
+# cellule NVMEM (`nvmem`), régulateur consommateur (`regulator` reste requis
+# par le CPU/USB, voir plus bas), contrôleur système (`syscon`), reset
+# (`hwreset`), EEPROM I2C (`icee`), multiplexeur I2C (`iicmux`), bus SPI
+# (`spibus`), SRAM `mmio_sram`, ni PWM (`pwm`) n'est présent. `fdt_pinctrl`
+# (pinmux FDT) et les contrôleurs PrimeCell `pl061` (GPIO) / `pl031` (RTC,
+# remplacée par `efirtc0`) sont dans le même cas.
+# NE SONT PAS touchés : `acpi`/`acpi_ged`, `pl011` (console), `pci`,
+# `virtio*`/`vtnet`, `usb`/`xhci`/`usbhid`/`hidbus`, `uart*`, `firmware`, et —
+# car encore consommés au boot — `clk`/`phy`/`regulator` (XHCI `generic_xhci`,
+# `cpufreq`/`ofw_cpu` via FDT) ainsi que `iic`/`iicbus` (bus `acpi_iicbus`).
+# `gpio` (`gpiobus`) est également RETENU : bien qu'aucun contrôleur GPIO ne
+# soit présent, `regulator_fixed.c` (compilé dès que `device regulator` l'est,
+# soit via `cpufreq_dt`/`ofw_cpu`) appelle l'API `gpio_pin_*_desc` fournie par
+# `gpiobus`. Seuls ses satellites inutiles (`gpioregulator`, `gpioled`) sont
+# retirés.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	syscon
+nodevice	nvmem
+nodevice	hwreset
+nodevice	icee
+nodevice	iicmux
+nodevice	spibus
+nodevice	mmio_sram
+nodevice	gpioled
+nodevice	gpioregulator
+nodevice	pwm
+nodevice	fdt_pinctrl
+nodevice	pl061
+nodevice	pl031
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 11 — 2026-12-11 : stockage amovible absent du matériel
+# ---------------------------------------------------------------------------
+# Deux pilotes de média amovibles que la cible n'expose pas :
+#   - `cd` (cam/scsi/scsi_cd.c) : lecteur optique SCSI/ATAPI — aucun périphérique
+#     optique (le stockage de la cible est virtio-blk, `vtblk0`) ;
+#   - `umass` (dev/usb/storage/umass.c) : stockage de masse USB — la cible n'a
+#     pas de clé/disque USB (le seul USB émulé est `qemu-xhci` pour clavier et
+#     tablette).
+# NE SONT PAS touchés : `da` (accès direct SCSI, requis par `virtio-scsi` →
+# `vtscsi0`), `scbus`/`pass` (squelette CAM et passthrough, utilisés par les
+# outils de stockage), `md`/`loop` (repli mémoire) et `vtblk`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	cd
+nodevice	umass
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 12 — 2026-12-11 : interfaces réseau logicielles de tunnel
+# ---------------------------------------------------------------------------
+# Deux pseudo-interfaces réseau créées à la demande par logiciel, jamais
+# instanciées sur la cible :
+#   - `gif` (net/if_gif.c) : tunnels IPv4/IPv6 (GRE/gif0) ;
+#   - `tuntap` (net/if_tuntap.c) : interfaces TUN/TAP.
+# Le réseau de la cible est `vtnet0` (+ `lo0`), sans tunnel ni interface
+# utilisateur. NE SONT PAS touchés : `iflib` (utilisé par `vtnet`), `vlan`
+# (support 802.1Q courant), `bpf` (filtrage/diagnostic) et `ether`/`bridge`
+# (le cas échéant).
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	gif
+nodevice	tuntap
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 13 — 2026-12-11 : pile SCSI/CAM non utilisée
+# ---------------------------------------------------------------------------
+# La racine de la cible repose sur `virtio-blk` (`vtblk0`, pool ZFS
+# `zroot` sur `/dev/vtbd0p3`), qui est un pilote de bloc direct (bio/GEOM) et
+# n'emprunte PAS le sous-système CAM. Le transport `virtio-scsi` + le disque
+# CAM ne servaient qu'à booter l'**ISO d'installation**, lequel démarre sur le
+# `GENERIC` de l'installeur, pas sur ce noyau. Depuis les passes 9 (optique) et
+# 11 (USB `umass`), plus rien ne s'attache à CAM sur cette cible :
+#   - `virtio_scsi` : transport SCSI virtio (inutilisé en mode `run`) ;
+#   - `scbus`       : bus CAM (entraîne `cam/cam.c`, le cœur CAM) ;
+#   - `da`          : disque SCSI à accès direct (`da0`) ;
+#   - `pass`        : passthrough CAM (`/dev/pass*`).
+# NE SONT PAS touchés : `virtio_blk`/`vtblk` (racine), `md`/`loop` (repli
+# mémoire), ZFS, GELI/GELIBOOT (non compilés ici). Un retour à l'installeur
+# reste possible via le `GENERIC` packagé conservé dans `/boot/kernel`.
+# Repli si nécessaire : `bectl activate avant-soustraction-scsi`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	virtio_scsi
+nodevice	scbus
+nodevice	da
+nodevice	pass
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 14 — 2026-12-11 : options de pile réseau sans usage
+# ---------------------------------------------------------------------------
+# Options de fonctionnalités réseau qui ne sont jamais sollicitées sur la cible
+# (réseau = `vtnet0` virtio), vérifiées via `kern.conftxt` puis retirées :
+#   - SCTP_SUPPORT     : prise en charge SCTP (aucune application SCTP) ;
+#   - TCP_OFFLOAD      : délestage TCP (TOE) — aucun NIC à délestage (virtio) ;
+#   - TCP_RFC7413      : TCP Fast Open (extension optionnelle) ;
+#   - TCP_BLACKBOX     : instrumentation de diagnostic TCP (règle 4 : debug) ;
+#   - IPSEC_SUPPORT / IPSEC_OFFLOAD : pile IPsec (aucun tunnel, cf. passe 12) ;
+#   - IEEE80211_DEBUG / IEEE80211_SUPPORT_MESH : instrumentation et mode mesh
+#     802.11 alors qu'aucun pilote sans-fil n'est compilé (passes 5-6).
+# NE SONT PAS touchés : INET/INET6, TCP/UDP de base, `bpf`, `vlan`, `netmap`
+# (déjà retiré), ni IPFW/PF non compilés ici. Repli : `bectl activate
+# avant-soustraction-options-reseau`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	SCTP_SUPPORT
+nooptions	TCP_OFFLOAD
+nooptions	TCP_RFC7413
+nooptions	TCP_BLACKBOX
+nooptions	IPSEC_SUPPORT
+nooptions	IPSEC_OFFLOAD
+nooptions	IEEE80211_DEBUG
+nooptions	IEEE80211_SUPPORT_MESH
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 15 — 2026-12-11 : transports/protocoles virtio non utilisés
+# ---------------------------------------------------------------------------
+# La cible expose tous ses périphériques virtio sur le bus **PCI** (`virtio_pci`
+# : `vtnet0`, `vtblk0`, `vtgpu0`, `vtrnd0` détachés sur `virtio_pci0..3`).
+# Restent compilés deux transports/protocoles virtio jamais présents :
+#   - `virtio_mmio` : transport MMIO (`std.virt`) — aucun périphérique virtio-MMIO
+#     émulé par la cible (QEMU « virt » y place les virtio en PCI) ;
+#   - `virtio_scmi` : protocole SCMI sur virtio (`std.virt`) — aucun contrôleur
+#     SCMI émulé, la cible s'énumère par ACPI (cf. passes 6/10).
+# NE SONT PAS touchés : `virtio_pci`/`virtio` (transport effectif), `virtio_blk`,
+# `virtio_scsi` (déjà retiré en passe 13), `virtio_net` (`vtnet`), `virtio_gpu`,
+# `virtio_random`. Repli : `bectl activate avant-soustraction-virtio-transports`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	virtio_mmio
+nodevice	virtio_scmi
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 16 — 2026-12-11 : compatibilité binaire héritée
+# ---------------------------------------------------------------------------
+# `std.arm64` active l'émulation d'ABI binaires antérieurs. La cible est un
+# système aarch64 **64 bits pur**, entièrement construit sur 15.1-RELEASE
+# (base `pkgbase` et futur `/usr/ports` en 15.x) : aucun binaire 32 bits ni
+# binaire d'une version antérieure n'y est exécuté.
+#   - COMPAT_FREEBSD32 : table d'appels système `freebsd32` (programmes armv7/
+#     FreeBSD/arm 32 bits) ;
+#   - COMPAT_FREEBSD11..14 : tables de compatibilité des versions 11 à 14.
+# Ce sont des surfaces de compatibilité mortes pour cette cible, et elles
+# élargissent inutilement l'ABI exposée. NE SONT PAS touchés : `COMPAT_LINUXKPI`
+# (requis par le pilote DRM `virtio_gpu`/VT), `LINUX_BOOT_ABI`, ni l'ABI 15.x
+# native. Repli : `bectl activate avant-soustraction-compat`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	COMPAT_FREEBSD32
+nooptions	COMPAT_FREEBSD11
+nooptions	COMPAT_FREEBSD12
+nooptions	COMPAT_FREEBSD13
+nooptions	COMPAT_FREEBSD14
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 17 — 2026-12-11 : virtualisation de la pile réseau (VIMAGE)
+# ---------------------------------------------------------------------------
+# `VIMAGE` (option de GENERIC) rend virtualisables les structures globales du
+# sous-système réseau : chaque instance (vnet) obtient ses propres sockets,
+# tables de routage, compteurs, etc. C'est le socle réseau des **prisons**
+# (`jail`), qui ne sont pas compilées ici (`options JAIL` absent de la config
+# effective) et ne sont pas utilisées par la cible. Sans vnet, tous les objets
+# réseaux redeviennent des globaux directs — moins d'indirection, moins de
+# mémoire par objet réseau et moins de code de (dé)allocation par vnet.
+# NE SONT PAS touchés : `INET`/`INET6` (pile native), `vtnet`/`iflib`, `lo`,
+# `bpf`, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-vimage`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	VIMAGE
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 18 — 2026-12-11 : IPC System V (SYSVSHM, SYSVSEM, SYSVMSG)
+# ---------------------------------------------------------------------------
+# `GENERIC` compile l'IPC historique System V : mémoire partagée (`SYSVSHM`),
+# sémaphores (`SYSVSEM`) et files de messages (`SYSVMSG`), exposés par les
+# appels `shmget`/`semget`/`msgget`. Le monde FreeBSD moderne privilégie l'IPC
+# POSIX (`shm_open`/`mq_*`/sémaphores POSIX), et la cible n'héberge aucun
+# programme lié à l'IPC System V (base `pkgbase` minimale). Sont joints les
+# crochets MAC correspondants (`mac_sysv_*`), compilés uniquement pour les
+# objets System V. NE SONT PAS touchés : l'IPC POSIX, `P1003_1B_*`, ni
+# l'ordonnancement POSIX. Repli : `bectl activate avant-soustraction-sysv-ipc`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	SYSVSHM
+nooptions	SYSVSEM
+nooptions	SYSVMSG
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 19 — 2026-12-11 : grappes RAID logicielles (GEOM_RAID)
+# ---------------------------------------------------------------------------
+# `std.arm64` active `GEOM_RAID` : la classe GEOM de grappes RAID logicielles,
+# qui embarque de nombreux gestionnaires de métadonnées propriétaires (DDF,
+# Intel, JMicron, NVIDIA, Promise, SiI) et les transformations concat/RAID0/
+# RAID1/RAID1E/RAID5. La cible n'a **qu'un seul disque** (`vtblk0`/`vtbd0`) et
+# aucun ensemble RAID : le stockage est une partition GPT portant un pool ZFS
+# unique. Ces métadonnées et transformations sont donc du code mort.
+# NE SONT PAS touchés : `GEOM_PART_GPT`/`MBR`/`BSD` (découpage de la cible),
+# `GEOM_LABEL`, `ZFS`, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-geom-raid`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	GEOM_RAID
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 20 — 2026-12-11 : vidage mémoire réseau (DEBUGNET, NETDUMP)
+# ---------------------------------------------------------------------------
+# `std.arm64` active `DEBUGNET` (API réseau minimale utilisable en phase de
+# panique) et `NETDUMP` (client `netdump(4)` : envoyer le vidage mémoire du
+# noyau vers un serveur à travers le réseau). La cible ne s'en sert pas : ses
+# vidages mémoire sont écrits **localement** (`dumpdev`, partition de vidage)
+# et il n'y a pas de serveur de collecte réseau. `NETGDB` n'est du reste pas
+# activé. NE SONT PAS touchés : `DDB`, `KDB`, `KDB_TRACE`, le vidage mémoire
+# local (`dumpdev`/`dumpsys`) ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-netdump`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	DEBUGNET
+nooptions	NETDUMP
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 21 — 2026-12-11 : PCI avancé absent (PCI_HP, PCI_IOV)
+# ---------------------------------------------------------------------------
+# `std.dev` active deux extensions PCI sans usage sur la cible :
+#   - `PCI_HP` : hotplug natif PCI-Express (retrait/ajout à chaud) — la cible
+#     est une VM QEMU dont les périphériques (virtio) sont fixes ;
+#   - `PCI_IOV` : SR-IOV (fonctions virtuelles) — aucune carte à SR-IOV émulée.
+# NE SONT PAS touchés : le bus `pci` de base, l'énumération ACPI/PCI, ni les
+# périphériques virtio. Repli : `bectl activate avant-soustraction-pci-avance`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	PCI_HP
+nooptions	PCI_IOV
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 22 — 2026-12-11 : délestage TLS du noyau (KERN_TLS)
+# ---------------------------------------------------------------------------
+# `std.arm64` active `KERN_TLS` (kTLS) : la prise en charge par le noyau de la
+# partie symétrique de TLS (chiffrement des enregistrements TLS en espace noyau,
+# y compris via le moteur `ktls_ocf`). La cible n'en a pas l'usage : elle ne fait
+# pas de terminaison TLS dans le noyau (pas de serveur TLS noyau, pas de carte
+# avec délestage crypto `cxgbe`). Sans `KERN_TLS`, les objets `uipc_ktls.o` et
+# `ktls_ocf.o` disparaissent. NE SONT PAS touchés : le framework `crypto`
+# (`opencrypto`, requis par ZFS via `crypto_os.c`), `armv8crypto`, ni la pile
+# réseau. Le TLS utilisateur (libssl) reste inchangé. Repli :
+# `bectl activate avant-soustraction-ktls`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	KERN_TLS
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 23 — 2026-12-11 : comptabilité de ressources des prisons
+# (RACCT, RCTL, RACCT_DEFAULT_TO_DISABLED)
+# ---------------------------------------------------------------------------
+# `std.arm64` active le cadre de **comptabilité de ressources** (`RACCT`) et de
+# **limites de ressources** (`RCTL`, l'outil `rctl`) : ils servent à mesurer et
+# borner la consommation (CPU, mémoire, E/S, processus…) d'une **prison**
+# (`jail`). Or `JAIL` n'est pas compilé sur la cible (cf. passe 17 `VIMAGE`) et
+# aucune prison n'y est utilisée : ce cadre est donc du code mort, et il ajoute
+# des champs de comptabilité à chaque objet `proc`. `RACCT_DEFAULT_TO_DISABLED`
+# n'était qu'un réglage par défaut de `kern.racct.enable`, sans objet sans RACCT.
+# NE SONT PAS touchés : le noyau de base, la pile réseau, ZFS, ni le mécanisme
+# de récupération. Repli : `bectl activate avant-soustraction-racct`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	RACCT
+nooptions	RCTL
+nooptions	RACCT_DEFAULT_TO_DISABLED
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 24 — 2026-12-11 : audit de sécurité (AUDIT)
+# ---------------------------------------------------------------------------
+# `std.arm64` active le cadre d'**audit de sécurité** (`AUDIT`), hérité de
+# TrustedBSD : il journalise les événements de sécurité (appels-système,
+# authentifications, accès) au format BSM et les exporte vers le démon `auditd`
+# (via `/dev/auditpipe`). La cible n'exécute aucun `auditd`, ne collecte aucun
+# flux BSM et n'a pas de politique d'audit : tout ce cadre (cœur `audit.c`,
+# sérialisation BSM `bsm_*.c`, `audit_worker`/`audit_pipe`/`audit_trigger`) est
+# du code mort à l'exécution. Sans `AUDIT`, les crochets des appelants
+# (`kern_descrip.c`, `coredump_vnode.c`, `kern_prot.c`, `kern_thread.c`) sont
+# compilés hors `#ifdef AUDIT`, et `audit_syscalls.c` (toujours compilé) fournit
+# ses propres stubs pour `audit`/`auditon`/`getaudit`/`setaudit`. NE SONT PAS
+# touchés : le noyau de base, la pile réseau, ZFS, ni le mécanisme de
+# récupération. Repli : `bectl activate avant-soustraction-audit`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	AUDIT
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 25 — 2026-12-11 : cadre MAC (contrôle d'accès obligatoire)
+# ---------------------------------------------------------------------------
+# `std.arm64` active le **cadre MAC** (TrustedBSD Mandatory Access Control) : il
+# fournit les crochets qui permettent de charger des **politiques** de sécurité
+# (`mac_biba`, `mac_mls`, `mac_seeotheruids`, `mac_veriexec`…). Or **aucune
+# politique MAC n'est compilée** sur la cible (`config -x` n'en liste aucune) :
+# le cadre seul, sans politique, est inerte — ses crochets se contentent de
+# parcourir une liste vide. Les appels `mac_*` des ~100 fichiers appelants sont
+# tous compilés **hors** `#ifdef MAC` (donc disparaissent), et
+# `mac_syscalls.c` (toujours compilé) fournit ses **stubs** pour
+# `__mac_get_*`/`__mac_set_*`/`mac_syscall`. Veriexec n'étant pas activé, rien
+# sur la cible ne requiert MAC. NE SONT PAS touchés : le noyau de base, la pile
+# réseau, ZFS, l'isolation par identifiants (`uid`/`gid`), ni le mécanisme de
+# récupération. Repli : `bectl activate avant-soustraction-mac`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	MAC
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 26 — 2026-12-11 : système de fichiers procfs (PROCFS)
+# ---------------------------------------------------------------------------
+# `std.arm64` active `PROCFS`, le système de fichiers `procfs` (historique,
+# monté sur `/proc`) : il expose l'état des processus (`/proc/<pid>/{regs,mem,
+# map,status,…}`). Il n'est **pas monté** sur la cible (`mount` ne montre que
+# ZFS, `devfs` et le FAT EFI) et les outils de la base n'en dépendent plus :
+# `ps`/`top`/`fstat` passent par `kvm(3)`/`sysctl`, `procstat` par `libprocstat`.
+# Sans `PROCFS`, les fichiers `fs/procfs/*.c` (`optional procfs`) ne sont plus
+# compilés. `PSEUDOFS` est **conservé** (socle du montage pseudo-fs, également
+# requis par `fdescfs`/`devfs`). NE SONT PAS touchés : ZFS, `devfs`, `MSDOSFS`,
+# ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-procfs`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	PROCFS
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 27 — 2026-12-11 : fonctions UFS optionnelles non utilisées
+# (QUOTA, UFS_GJOURNAL, UFS_ACL, UFS_DIRHASH)
+# ---------------------------------------------------------------------------
+# La cible monte **ZFS** en racine (et le FAT EFI) : UFS/FFS n'est conservé que
+# comme repli (images mémoire, secours). Or `std.arm64` active quatre fonctions
+# optionnelles d'UFS qui n'y servent pas :
+#   - `QUOTA` : quotas disque UFS (`quotaon`/`edquota`) — aucun quota sur ZFS ;
+#   - `UFS_GJOURNAL` : journalisation UFS via `gjournal` (GEOM journal) ;
+#   - `UFS_ACL` : ACL POSIX stockées dans les inodes UFS — **ZFS a sa propre**
+#     implémentation d'ACL (`zfs_acl.c`), indépendante de ce `#ifdef` ;
+#   - `UFS_DIRHASH` : index de hachage des grands répertoires UFS.
+# Tous les consommateurs de ces symboles sont internes à `ufs/` (`ufs_*.c`,
+# `ffs_*.c`) ou à NFS/ext2fs (non compilés). NE SONT PAS touchés : ZFS, ses ACL,
+# `devfs`, `MSDOSFS`, le code UFS/FFS de base (repli `md`), ni le mécanisme de
+# récupération. Repli : `bectl activate avant-soustraction-ufs-opts`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	QUOTA
+nooptions	UFS_GJOURNAL
+nooptions	UFS_ACL
+nooptions	UFS_DIRHASH
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 28 — 2026-12-11 : framebuffers non utilisés
+# (vt_efifb, vt_simplefb)
+# ---------------------------------------------------------------------------
+# `std.dev` active trois fournisseurs de trame pour la console virtuelle `vt` :
+# `vt_efifb` (framebuffer EFI/UEFI), `vt_simplefb` (framebuffer « simple » issu
+# du device-tree) et `virtio_gpu` (pilote GPU virtio, chargé comme module).
+# Or, sur la cible, le `dmesg` montre explicitement :
+#   « VT: init without driver. »
+#   « VT: initialize with new VT driver "virtio_gpu". »
+# -> la console `vt` est fournie par `virtio_gpu` ; `vt_efifb` et `vt_simplefb`
+# ne sont **jamais** attachés. La cible n'expose ni framebuffer EFI (démarrage
+# en `virt` QEMU sans GOP/UEFI) ni framebuffer simple (aucun `simple-framebuffer`
+# dans le device-tree QEMU). NE SONT PAS touchés : `vt` (console), `kbdmux`,
+# `sysmouse`, `virtio_gpu`, le mécanisme de récupération, le chargeur. Repli :
+# `bectl activate avant-soustraction-framebuffer`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	vt_efifb
+nodevice	vt_simplefb
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 29 — 2026-12-11 : framework iflib orphelin (iflib)
+# ---------------------------------------------------------------------------
+# `iflib` est le framework commun aux pilotes de NIC PCI/PCIe récents (file
+# d'attente partagée, descripteurs, interopération `ifnet`). Il est déclaré
+# `device iflib` dans `std.dev`, mais **aucun** pilote ne l'utilise plus dans
+# `MIRAI` : tous ses consommateurs (em, ix, ice, enic, bnxt, igc, ixl, oce,
+# vmx…) ont été retirés aux passes 3, 5 et 8 (`nodevice`). Le seul réseau de la
+# cible est virtio-net (`vtnet`), qui **n'utilise pas** iflib. Vérifié :
+# `sys/conf/files` ne référence `iflib` que par des pilotes déjà retirés ; aucun
+# pilote compilé n'inclut `dev/iflib/iflib.h`. Sans `iflib`, les fichiers
+# `dev/iflib/*` (`optional iflib`) ne sont plus compilés. NE SONT PAS touchés :
+# `ether`/`vlan` (`ifnet` de base), `bpf` (requis DHCP), `virtio`/`vtnet`, la
+# pile réseau, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-iflib`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	iflib
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 30 — 2026-12-11 : bus I2C embarqué non exposé par la
+# cible (iicbus, iic)
+# ---------------------------------------------------------------------------
+# `iicbus` (bus I2C générique) et `iic` (contrôleur I2C) sont les bus des
+# périphériques *intégrés* des plateformes SoC (device-tree), par opposition à
+# un bus ACPI/PCI. La cible QEMU aarch64 « virt » s'énumère **exclusivement**
+# par ACPI + PCI : le `dmesg` ne montre **aucun** attachement `iic` (`acpi_iicbus`
+# n'est pas compilé, et aucun nœud ACPI ne décrit de contrôleur I2C). Aucun
+# pilote compilé ne les consomme : les périphériques qui les utilisaient
+# (capteurs I2C, EEPROM `icee`, multiplexeur `iicmux`) ont été retirés aux
+# passes 6 et 7. Sans ces `device`, les fichiers `dev/iicbus/*` (`optional …`)
+# ne sont plus compilés.
+# ATTENTION — restent **volontairement** dans `MIRAI` : `clk`, `phy`, `regulator`
+# et `gpio`, qui paraissaient également retirables mais dont le retrait casse le
+# **lien du noyau** : des pilotes compilés les référencent (`generic_xhci_fdt.c`
+# → `phy_get` ; des pilotes FDT/ACPI → `clk_*`, `regulator_*`, `gpio_pin_*`).
+# Le framework `fdt` étant standard sur arm64, ces quatre-là ne sont pas
+# retirables par KCONF sans patch amont (cf. « Éléments examinés mais non
+# retenus »).
+# NE SONT PAS touchés : `acpi`, `pci`, `uart`, `usb`/`xhci`, `virtio`, ZFS, le
+# réseau ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-plateforme`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	iicbus
+nodevice	iic
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 31 — 2026-12-11 : modes d'amorçage alternatifs non
+# utilisés par la cible (MD_ROOT, LINUX_BOOT_ABI)
+# ---------------------------------------------------------------------------
+# La cible démarre depuis un disque **virtio-blk** (`vtbd0`) via le chargeur
+# FreeBSD standard : la racine ZFS est montée par le `loader` (`vfs.root.mountfrom`
+# = `zfs:zroot/ROOT/default`). Deux chemins d'amorçage alternatifs, activés par
+# `std.arm64`, n'y servent pas :
+#   - `MD_ROOT` : monter la racine depuis un disque mémoire `md(4)` (image noyau
+#     préchargée) — non utilisé ; `md` reste présent comme périphérique normal
+#     (repli mémoire, montage manuel) ;
+#   - `LINUX_BOOT_ABI` : amorçage via la commande ARM64 `booti` d'U-Boot (image
+#     « Linux » au format arm64-boot) — la VM QEMU « virt » est chargée par
+#     `loader.efi`/`loader` ; aucun U-Boot dans la chaîne.
+# Vérifié : `MD_ROOT` n'est référencé que dans `dev/md/md.c` (blocs `#ifdef
+# MD_ROOT`), `LINUX_BOOT_ABI` que dans `arm64/arm64/machdep_boot.c` et `locore.S`
+# (blocs `#if defined(LINUX_BOOT_ABI) …`). Retirer ces options n'exclut que les
+# chemins d'amorçage correspondants. NE SONT PAS touchés : `device md`, ZFS,
+# `virtio_blk`, le chargeur, la console ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-amorcage`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	MD_ROOT
+nooptions	LINUX_BOOT_ABI
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 32 — 2026-12-11 : framework d'extensibilité TCP non
+# utilisé (TCP_HHOOK)
+# ---------------------------------------------------------------------------
+# `TCP_HHOOK` active le mécanisme de **crochets d'extension TCP** (hhook(9)) :
+# des points d'entrée (« est_in » / « est_out ») auxquels des greffons externes
+# s'attachent pour observer ou influencer les connexions TCP établies. Sur la
+# cible, **aucun** consommateur n'est compilé : les modules de contrôle de
+# congestion « khelp » qui s'y branchent (`cc_cdg`/`cc_chd`/`cc_hd`/`cc_vegas`,
+# `h_ertt`) sont des modules (`optional … tcp_hhook`), absents du noyau ; le seul
+# CC compilé est CUBIC, qui **ne dépend pas** de hhook. Vérifié : toutes les
+# références à `TCP_HHOOK` (dans `netinet/tcp_var.h`, `tcp_subr.c`, `tcp_input.c`,
+# `tcp_output.c`, `tcp_stacks/*`) sont sous `#ifdef TCP_HHOOK`. NE SONT PAS
+# touchés : la pile TCP/IP (`INET`/`INET6`), CUBIC, `vtnet`, le réseau ni le
+# mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-tcphhook`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	TCP_HHOOK
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 33 — 2026-12-11 : support NUMA non utilisé sur la cible
+# mono-domaine (NUMA)
+# ---------------------------------------------------------------------------
+# `NUMA` active la gestion **Non-Uniform Memory Architecture** : découpage de la
+# mémoire en domaines (`vm_ndomains`), segments physiques rattachés à un domaine
+# (`vm_phys_segs[].domain`), politiques d'allocation par domaine et lecture des
+# Proximity Domains ACPI (SRAT/_PXM). Sur la cible QEMU `virt` (aarch64), le
+# firmware n'expose **qu'un seul** domaine mémoire : `vm_ndomains` vaut 1 et tout
+# le code NUMA devient inerte. Vérifié : toutes les références compilées sont
+# sous `#ifdef NUMA` (avec repli `#else`/`#ifndef NUMA` dans `vm/vm_domainset.c`
+# et `vm/uma_core.c`), et `vm_ndomains` reste déclaré inconditionnellement
+# (`vm/vm.h`). NE SONT PAS touchés : l'allocation mémoire, `UMA`, la pagination,
+# l'ACPI (`acpi_iort.c`/`acpi.c` gardent leur chemin mono-domaine) ni le SMP.
+# Repli : `bectl activate avant-soustraction-numa`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	NUMA
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 34 — 2026-12-11 : vidage mémoire chiffré non utilisé
+# (EKCD)
+# ---------------------------------------------------------------------------
+# `EKCD` permet de **chiffrer les vidages mémoire** du noyau (`dump`/`textdump`) :
+# saisie d'une phrase de passe au `ddb`, dérivation d'une clé, chiffrement des
+# blocs de vidage. Sur un noyau de **développement en VM**, ce chiffrement n'est
+# pas utilisé : les vidages (rares, lors d'un diagnostic) restent en clair dans
+# la VM locale. Vérifié : les seules références compilées sont dans
+# `kern/kern_shutdown.c`, toutes sous `#ifdef EKCD` (les occurrences dans
+# `ddb/db_textdump.c` ne sont que des commentaires). NE SONT PAS touchés : le
+# mécanisme de vidage (`dumpon`, `textdump`, noyau de secours), ni la
+# récupération. Repli : `bectl activate avant-soustraction-ekcd`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	EKCD
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 35 — 2026-12-11 : discipline PPS non utilisée (PPS_SYNC)
+# ---------------------------------------------------------------------------
+# `PPS_SYNC` active la **discipline noyau du signal PPS** (*Pulse Per Second*) :
+# un front matériel (souvent issu d'un récepteur GPS) est injecté dans la boucle
+# de temps (`hardpps()`) pour asservir l'horloge bien plus finement que par NTP.
+# Aucune source PPS n'est branchée sur la cible QEMU `virt` (pas de `device pps`
+# — `optional pps`, `dev/ppbus/pps.c` — dans `MIRAI`), et l'horloge de dev n'a
+# pas besoin d'asservissement sub-microseconde. Vérifié : toutes les références
+# compilées (`kern/kern_ntptime.c`, `kern/kern_tc.c`) sont sous `#ifdef
+# PPS_SYNC`. NE SONT PAS touchés : NTP (`ntp_adjtime`, `NTP`), la boucle de temps
+# (`kern_tc.c`), les compteurs ni la synchronisation à l'amorçage. Repli :
+# `bectl activate avant-soustraction-pps`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	PPS_SYNC
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 36 — 2026-12-11 : chaînes de messages d'erreur étendus
+# non embarquées (EXTERR_STRINGS)
+# ---------------------------------------------------------------------------
+# `EXTERR_STRINGS` contrôle la macro `SET_ERROR_MSG()` de `sys/exterrvar.h` :
+# quand l'option est active, `SET_ERROR_MSG(mmsg)` vaut la **chaîne de message**
+# et le noyau embarque, pour chaque site d'erreur, une description lisible
+# (« extended error »). Sans l'option, `SET_ERROR_MSG(mmsg)` vaut `NULL` : le
+# **cadre** étendu (codes, catégories, `kexterr`, remontée vers l'utilisateur)
+# reste pleinement fonctionnel, seules les chaînes libellés disparaissent. Sur
+# un noyau de dev, ces libellés sont superflus (les messages se lisent dans les
+# sources). Vérifié : la seule référence compilée est `sys/exterrvar.h` (macro
+# unique, aucun `#ifdef` de code ailleurs). NE SONT PAS touchés : le cadre
+# `exterr` lui-même, la gestion d'erreurs, `errno`, ni le journal. Repli :
+# `bectl activate avant-soustraction-exterr`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	EXTERR_STRINGS
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 37 — 2026-12-11 : capture de piles noyau stack(9) non
+# utilisée en production (STACK)
+# ---------------------------------------------------------------------------
+# `STACK` active le cadre **stack(9)** (`stack_create`/`stack_save`/
+# `stack_print`) : capture et impression de piles d'appel noyau par les
+# sous-systèmes de **diagnostic** — `WITNESS`, `DDB`/`KDB`, `sleepqueue`
+# (turnstiles), `^T` (`tty_info`), `fail(9)`, `UMA` sous `INVARIANTS`. Sur le
+# noyau de production `MIRAI`, aucun de ces consommateurs n'est compilé :
+# `WITNESS`, `DDB` et `INVARIANTS` vivent dans `MIRAI_DEBUG` (règle 4 « séparer
+# debug et production »), pas dans `MIRAI`. Vérifié : toutes les références
+# compilées (`kern/subr_sleepqueue.c`, `kern/kern_proc.c`, `kern/subr_kdb.c`,
+# `kern/tty_info.c`, `kern/kern_fail.c`, `vm/uma_core.c`, `sys/sleepqueue.h`)
+# sont sous `#ifdef STACK` (ou `#if defined(STACK) || defined(DDB)`). NE SONT
+# PAS touchés : `KDB` (toujours présent), la pile noyau elle-même, le crash
+# dump, DTrace (`KDTRACE_HOOKS`) ni la récupération. Repli :
+# `bectl activate avant-soustraction-stack`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	STACK
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 38 — 2026-12-11 : limitation de débit TX TCP non utilisée
+# (RATELIMIT)
+# ---------------------------------------------------------------------------
+# `RATELIMIT` active la **limitation de débit TX** de la pile TCP : tables de
+# débits par interface (`netinet/tcp_ratelimit.c`), recherche du débit matériel
+# le plus proche (`tcp_find_suitable_rate`) et publication des débits dans
+# `net.inet.tcp.rl`. Elle est **héritée de `std.azure`** (famille *Microsoft
+# Azure*, incluse par `GENERIC`) — au même titre que `KERN_TLS`, déjà retiré en
+# passe 22. Le NIC de la cible est **virtio-net** (`vtnet0`), qui n'annonce
+# **pas** la capacité de limitation matérielle (`IFCAP_TXRTLMT`) : tout ce code
+# de délestage/pacing matériel est donc inerte. Vérifié : `rack`/`bbr` — les
+# seuls stacks TCP qui exploitent ces tables de débits — ne sont **pas**
+# compilés (`optional … tcp_rack`/`tcp_bbr`) ; les seules références compilées
+# (`netinet/in_pcb.c`, `netinet/ip_output.c`) sont sous `#ifdef RATELIMIT`, et
+# `netinet/tcp_ratelimit.h` fournit des **stubs inline** quand l'option est
+# absente (« Do nothing if RATELIMIT is not defined »). Sans `RATELIMIT`, le
+# fichier `netinet/tcp_ratelimit.c` (`optional ratelimit`) n'est plus compilé et
+# les champs de débit de `struct inpcb` (`#ifdef RATELIMIT`) disparaissent. NE
+# SONT PAS touchés : la pile TCP/IP (`INET`/`INET6`), CUBIC, le *pacing* logiciel
+# du stack TCP par défaut, `vtnet`/`iflib`, ni le mécanisme de récupération.
+# Repli : `bectl activate avant-soustraction-ratelimit`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	RATELIMIT
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 39 — 2026-12-12 : errata CPU Cavium ThunderX (plateforme
+# absente) (THUNDERX_PASS_1_1_ERRATA)
+# ---------------------------------------------------------------------------
+# `THUNDERX_PASS_1_1_ERRATA` (héritée de `std.cavium`) active les
+# **contournements d'errata matériels des CPU Cavium ThunderX** (pass 1.0/1.1),
+# via la macro `CPU_MATCH_ERRATA_CAVIUM_THUNDERX_1_1`. La cible ne comporte
+# **aucun** CPU Cavium : QEMU/HVF présente un cœur ARM « virt » (plus, en natif,
+# Apple Silicon). Sans l'option, `arm64/include/cpu.h` définit la macro à la
+# **constante `0`** ; les deux sites compilés deviennent donc du code mort
+# éliminé à la compilation :
+#   - `arm64/arm64/identcpu.c` : l'avertissement « WARNING: ThunderX Pass 1.1
+#     detected » (et sa chaîne) ;
+#   - `arm64/arm64/gic_v3.c` : le contournement des erratum GICv3 22978/23154
+#     (séquence `nop`×9 + `mrs ICC_IAR1_EL1` + `dsb sy` dans le chemin
+#     d'acquittement d'interruption), remplacé par la lecture normale d'`IAR1`.
+# Les autres références (`arm64/cavium/thunder_pcie_*.c`) sont `optional` sur
+# `SOC_CAVM_THUNDERX`, déjà retiré avec la famille des plateformes SoC : elles
+# ne sont pas compilées. NE SONT PAS touchés : le support GICv3 lui-même, la
+# détection de CPU (`identcpu`), ni aucun autre errata. Repli :
+# `bectl activate avant-soustraction-thunderx`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	THUNDERX_PASS_1_1_ERRATA
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 40 — 2026-12-12 : couche de compatibilité Linux orpheline
+# (COMPAT_LINUXKPI)
+# ---------------------------------------------------------------------------
+# `COMPAT_LINUXKPI` fournit l'émulation de l'API interne du noyau Linux
+# (`compat/linuxkpi/common/src/linux_*.c`, ≈30 objets) : kthreads, kobjects,
+# slab, workqueues, `sk_buff`, IDR/xarray, RCU, hrtimer, tasklets, shims PCI/
+# USB/ACPI… C'est l'infrastructure commune des **pilotes Linux portés** (DRM,
+# Wi-Fi `iwlwifi`/`rtw88`/`rtw89`/`mt76`, `mlx5`), héritée ici de `std.azure:7`
+# — comme `KERN_TLS` (passe 22) et `RATELIMIT` (passe 38). Or la cible n'en
+# héberge **aucun** consommateur :
+#   - aucun pilote DRM n'est compilé (la couche graphique externe `drm-kmod`
+#     n'est pas dans le noyau de base) ;
+#   - les pilotes Wi-Fi Linux (`iwlwifi`, `rtw88`/`rtw89`, `mt76`) sont
+#     `optional … wlan`, et la famille 802.11 a été retirée (passe 21) ;
+#   - `mlx5`/`mlxfw` (qui exigent `compat_linuxkpi`) ont été retirés avec les
+#     NIC filaires non-virtio (passe 8) ;
+#   - `dev/iicbus/*` et `dev/backlight/*`, déclarés `… | compat_linuxkpi`, ne
+#     sont plus compilés (`iicbus` retiré en passe 30, `backlight` absent) : le
+#     `| compat_linuxkpi` ne sélectionne donc plus rien.
+# Vérifié (analyse des sources `releng/15.1` + `config -x` de la cible) :
+#   - **aucun** fichier compilé n'inclut un en-tête LinuxKPI : `grep -rl
+#     "#include <linuxkpi/"` ne renvoie rien hors `compat/linuxkpi` lui-même ;
+#   - `config -x` ne contient ni `drm`, ni `iwl`, ni `rtw`, ni `mt76`, ni `ath` ;
+#   - les seuls consommateurs cités par `sys/conf/files` sont `mlxfw`/`mlx5`
+#     (retirés), `iicbus`/`backlight` (retirés) et la propre implémentation
+#     `linux_*.c` — tous `optional compat_linuxkpi`.
+# CORRECTION : la passe 16 avait conservé `COMPAT_LINUXKPI` en supposant qu'il
+# était « requis par le pilote DRM `virtio_gpu`/VT ». Vérification faite,
+# `virtio_gpu` (`dev/virtio/gpu/virtio_gpu.c`) est un pilote `vt` **natif**
+# (il inclut `dev/vt/vt.h`, `vt_fb.h`, `fb_if.h` — pas LinuxKPI) : cette
+# justification était erronée.
+# Sans l'option, les `compat/linuxkpi/common/src/linux_*.c` (≈30 objets) et les
+# quelques `dev/iicbus/*` tirés par le `| compat_linuxkpi` ne sont plus
+# compilés. NE SONT PAS touchés : OpenZFS (qui embarque ses **propres** en-têtes
+# de compatibilité Linux, `os/linux/*`, indépendants de LinuxKPI), la console
+# `vt`/`virtio_gpu`, la pile réseau, `uart`/`usb`/`virtio`, ni le mécanisme de
+# récupération. Repli : `bectl activate avant-soustraction-linuxkpi`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	COMPAT_LINUXKPI
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 41 — 2026-12-12 : routage avancé inutilisé (ROUTE_MPATH,
+# FIB_ALGO)
+# ---------------------------------------------------------------------------
+# Deux options de routage avancé, activées par `std.arm64:17-18`, n'ont pas
+# d'usage sur la cible — dont la table de routage se limite à `vtnet0`/`lo0` et
+# à une route par défaut :
+#   - `ROUTE_MPATH` : **routage multipath** (plusieurs nexthops par route,
+#     groupes de nexthops `nhgrp`, sélection pondérée par `flowid`, `NET_RT_NHGRP`).
+#     Compile `net/route/nhgrp.c` + `nhgrp_ctl.c` et des branches dans
+#     `route_ctl.c`/`rtsock.c`/`nhop.c`/`in_pcb.c`/`nd6.c`…, toutes sous
+#     `#ifdef ROUTE_MPATH` (vérifié : `destroy_ctl`/`nhop_ref_any` ont un `#else`
+#     sans multipath ; `nhgrp_dump_sysctl` → `ENOTSUP`) ;
+#   - `FIB_ALGO` : **FIB modulaire** (`net/route/fib_algo.c`, algorithmes
+#     enfichables type DXR). Compile `fib_algo.c`, `in_fib_algo.c`,
+#     `in6_fib_algo.c` et les branches `#ifdef FIB_ALGO` de `route_tables.c`/
+#     `in_fib.c`/`in6_fib.c` — ces deux derniers fournissent un **repli
+#     `#ifndef FIB_ALGO`** qui interroge directement le RIB (`rib_lookup`).
+# Aucun de ces mécanismes n'est sollicité : le NIC est virtio-net (`vtnet0`),
+# il n'y a qu'une passerelle et aucun démon de routage multipath n'est embarqué.
+# Vérifié : chaque symbole de `nhgrp`/`fib_algo` est référencé sous le même
+# `#ifdef` que celui qui le définit ; le repli de recherche de route
+# (`rib_lookup`) couvre `INET`/`INET6`. NE SONT PAS touchés : la pile de routage
+# de base (`net/route.c`, `net/route/route_ctl.c`, le RIB), `INET`/`INET6`,
+# `vtnet`/`iflib`, le cache de routes, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-routage`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	ROUTE_MPATH
+nooptions	FIB_ALGO
