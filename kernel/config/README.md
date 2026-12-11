@@ -247,6 +247,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 42 | 2026-12-12 | Décompression XZ intégrée orpheline, héritée de la plateforme Azure (`device xz`) | 9 084 488 o | 9 077 504 o | −6 984 o (−0,077 %) | propre, chargeur (XZ) et OpenZFS (LZ4/ZSTD) intacts |
 | 43 | 2026-12-12 | Extension temps-réel POSIX P1003.1B orpheline (`_KPOSIX_PRIORITY_SCHEDULING`) | 9 077 504 o | 9 076 288 o | −1 216 o (−0,013 %) | propre, stubs `ENOSYS` en repli, ABI `sched_*` intacte ; aligné principe 5 |
 | 44 | 2026-12-12 | Pseudo-interface réseau 802.1Q absente de la cible (`device vlan`) | 9 076 288 o | 9 008 016 o | −68 272 o (−0,752 %) | propre, événements `vlan_config`/`vlan_unconfig` jamais déclenchés ; `vtnet0` intact |
+| 45 | 2026-12-12 | Générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible (`device armv8_rng`) | 9 008 016 o | 9 007 128 o | −888 o (−0,010 %) | propre, pilote absent du lien (`random_armv8_rndr`/`rndr_mod`), aléa intact (`vtrnd0` + `trng_smccc`) |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -867,6 +868,35 @@ SONT PAS touchés : `vtnet`/`iflib`, `if_bridge`/`if_lagg` (non compilés), la p
 `ethersubr` (qui gère déjà les trames étiquetées via `M_VLANTAG`). Le boot environment
 `avant-soustraction-vlan` et le `GENERIC` packagé permettent le retour arrière.
 
+### Passe 45 — générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible (`device armv8_rng`)
+
+Passe 45 : retrait de **`device armv8_rng`** (source `std.dev:56`, `# Armv8.5 rndr RNG`),
+qui compile `dev/random/armv8rng.c` (`conf/files.arm64:445`, `optional armv8_rng
+!random_loadable`) — une **source d'entropie** branchée sur l'instruction `RNDR`
+d'Armv8.5. Le pilote s'enregistre auprès du cadre aléatoire (`random_source`
+`RANDOM_PURE_ARMV8`) et reste inerte tant que le CPU n'expose pas
+`ID_AA64ISAR0_EL1.RNDR`.
+
+La cible est dans ce cas : **QEMU n'annonce pas RNDR**, aucun `armv8_rng0` ne
+s'attache au boot (le `dmesg` ne montre, pour l'aléa, que `vtrnd0` / « VirtIO Entropy
+Adapter »). Vérifié par `grep` sur `releng/15.1` : **aucun** fichier compilé n'appelle un
+symbole défini par `armv8rng.c`. Les seules occurrences de `RANDOM_PURE_ARMV8` hors du
+pilote sont une **valeur d'énumération** (`sys/random.h:103`) et ses tables de noms
+(`random_harvestq.c:676`, `fx_pool.c:203`), indépendantes du pilote. Le retrait ôte donc
+`random_armv8_rndr`, `random_rndr_read` et `rndr_mod` du lien, sans toucher l'énumération
+(les trois `id_aa64*_rndr` restants viennent de l'identification CPU, `identcpu.c`, et
+sont sans rapport).
+
+Effet mesuré : **−888 o (−0,010 %)** — gain modeste, `armv8rng.c` n'étant qu'un petit
+pilote de source. Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`,
+`vtnet0`/`lo0`, `vtnet0` conserve son adresse IPv4, 11 points de montage ZFS,
+`device armv8_rng` absent de `config -x`, 39 → 38 `device`). La qualité de l'aléa n'est
+pas affectée : le noyau conserve `virtio-rng` (`vtrnd0`), le TRNG SMCCC (`trng_smccc`)
+et la source logicielle Fortuna/`prng`. NE SONT PAS touchés : le cadre aléatoire
+(`randomdev.c`/`random_harvestq.c`/Fortuna), `armv8crypto` (`armv8crypto0`,
+AES-CBC/XTS/GCM, requis par ZFS), `virtio-rng`, ni la récupération. Le boot environment
+`avant-soustraction-armv8-rng` et le `GENERIC` packagé permettent le retour arrière.
+
 ### Éléments examinés mais non retenus
 
 Certaines familles repérées comme candidates ont été **écartées** après vérification des
@@ -908,3 +938,34 @@ casserait soit le lien, soit une fonction nécessaire — elles **restent** donc
   Le framework `fdt` étant `standard` sur arm64, ces quatre `device` ne sont pas
   retirables par KCONF sans patch amont : ils restent. (Seul `iicbus`/`iic`, sans
   consommateur compilé, a pu être retiré — c'est la passe 30.)
+- **`cpufreq`** (cadre de fréquence CPU) — examiné en 2026-12-12 (passe 45) : la cible
+  ACPI/PCI n'attache aucun gouverneur (`cpufreq_dt` est pourtant compilé, `MK_FDT.arm64
+  = yes`, mais reste inerte sans arbre FDT), mais le retrait casse le lien : trois
+  fichiers compilés via `optional acpi` l'appellent — `acpi_perf.c`, `acpi_thermal.c`
+  et `acpi_throttle.c` (l'interface `kern/cpufreq_if.m` est de plus `standard`). Retrait
+  non propre sans patch amont : l'option reste.
+- **`uart_ns8250`** (console série 8250/16550) — examiné en 2026-12-12 (passe 45) : la
+  cible démarre en ACPI et utilise la console PL011 (`uart0`), mais le retrait casse le
+  **lien** : `sys/dev/uart/uart_cpu_fdt.c` (compilé, le framework `fdt` étant `standard`)
+  référence le symbole `uart_ns8250_class` (`uart_cpu_fdt.c:82`), déclaré par
+  `dev/uart/uart_dev_ns8250.c` (`optional uart uart_ns8250 | uart uart_snps`). Retrait
+  non propre sans patch amont : le pilote reste.
+- **`efidev`** (périphérique EFi, `/dev/efi`) — examiné en 2026-12-12 (passe 45) : requis
+  par `dev/efidev/efirt.c` (`efirt`), lui-même nécessaire au sous-système EFI RT
+  (`EFIRT`) conservé pour le boot UEFI. Le nœud `/dev/efi` est de plus présent. Retrait
+  non propre : le pilote reste.
+- **`loop`** (interface boucle `lo0`, `net/if_loop.c`) et **`md`** (disque mémoire,
+  `dev/md/md.c`, `/dev/mdctl`) — examinés en 2026-12-12 (passe 45) : `loop` est
+  **essentiel** (l'interface `lo0` est montée à chaque boot, cf. `ifconfig -l`), et `md`
+  participe au **mécanisme de récupération** (le chargeur `vfs_mountroot.c` gère la
+  substitution `md#`) — intouchable au titre du principe 5. Ils restent.
+- **`uinput`** (`dev/evdev/uinput.c`, `/dev/uinput`) — examiné en 2026-12-12 (passe 45) :
+  feuille propre (aucun consommateur compilé), mais requise par l'environnement
+  **Wayland** (injection d'événements d'entrée) et déclarée par `std.dev:74`. Conservé.
+- **`NVME_USE_NVD`** et **`SCSI_DELAY`** (options vestigiales) — examinées en 2026-12-12
+  (passe 45) : leurs seuls consommateurs compilés ont déjà été retirés —
+  `dev/nvme/nvme_sysctl.c` (NVMe retiré en passe 8 ; `NVME_USE_NVD` → `opt_nvme.h`) et
+  `cam/scsi/scsi_all.c` (CAM/SCSI retiré en passe 13 ; `SCSI_DELAY` → `opt_scsi.h`). Un
+  `nooptions` serait donc **sans effet binaire mesurable** (les en-têtes générés
+  `opt_nvme.h`/`opt_scsi.h` ne sont plus inclus par aucun fichier compilé) : le gain
+  serait nul, ces options sont laissées telles quelles.

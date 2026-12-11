@@ -1145,3 +1145,30 @@ nooptions	_KPOSIX_PRIORITY_SCHEDULING
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nodevice	vlan
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 45 — 2026-12-12 : générateur aléatoire matériel Armv8.5
+# RNDR non exposé par la cible (device armv8_rng, héritée de std.dev)
+# ---------------------------------------------------------------------------
+# `device armv8_rng` (source `std.dev:56`, `# Armv8.5 rndr RNG`) compile
+# `dev/random/armv8rng.c` (`optional armv8_rng !random_loadable`,
+# `conf/files.arm64:445`) : une source d'entropie bruitée branchée sur
+# l'instruction `RNDR` d'Armv8.5. Elle s'enregistre auprès du cadre aléatoire
+# (`random_source` `RANDOM_PURE_ARMV8`) et ne fait rien tant que le CPU n'expose
+# pas `ID_AA64ISAR0_EL1.RNDR` — c'est le cas de la cible : QEMU n'annonce pas
+# RNDR, le `dmesg` ne montre aucun `armv8_rng0` attaché.
+# Vérifié (`releng/15.1`) : aucun fichier compilé n'appelle un symbole défini par
+# `armv8rng.c`. Les seules occurrences de `RANDOM_PURE_ARMV8` hors du pilote sont
+# une **valeur d'énumération** (`sys/random.h:103`) et ses tables de noms
+# (`random_harvestq.c:676`, `fx_pool.c:203`), indépendantes du pilote : retirer
+# `armv8rng.c` ôte `random_armv8_rndr`/`random_rndr_read`/`rndr_mod` du lien sans
+# toucher l'énum. Le noyau conserve par ailleurs plusieurs sources d'entropie
+# (`virtio-rng` `vtrnd0` / « VirtIO Entropy Adapter », le TRNG SMCCC
+# `trng_smccc`, et la source logicielle `prng`/Fortuna) : la qualité de l'aléa
+# n'est pas affectée. NE SONT PAS touchés : le cadre aléatoire
+# (`randomdev.c`/`random_harvestq.c`/Fortuna), `armv8crypto` (`armv8crypto0`,
+# AES-CBC/XTS/GCM, requis par ZFS), `virtio-rng`, ni la récupération. Repli :
+# `bectl activate avant-soustraction-armv8-rng`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	armv8_rng
