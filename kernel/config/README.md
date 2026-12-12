@@ -255,6 +255,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 50 | 2026-12-12 | Pile IPv6 retirée, cible IPv4 seule (`INET6`) | 8 988 504 o | 8 606 976 o | −381 528 o (−4,245 %) | propre, IPv4 `vtnet0` intacte, symboles `ip6_`/`in6_`/`nd6_` hors du lien, plus aucune adresse IPv6 |
 | 51 | 2026-12-12 | Système de fichiers en mémoire non monté par la cible (`TMPFS`) | 8 606 976 o | 8 523 872 o | −83 104 o (−0,966 %) | propre, aucun `tmpfs` monté, ZFS/`devfs`/`MSDOSFS` intacts, symboles `tmpfs` hors du lien |
 | 52 | 2026-12-12 | Système de fichiers UFS/FFS non monté par la cible (`FFS`, `SOFTUPDATES`) | 8 523 872 o | 8 151 936 o | −371 936 o (−4,363 %) | propre, ZFS `ONLINE`, `/boot/efi` monté, symboles `ffs_`/`ufs_` résiduels limités à `GEOM_LABEL` (23), 52 → 50 `options` |
+| 53 | 2026-12-12 | Framework Flattened Device Tree inutilisé, cible amorcée en ACPI (`FDT`) | 8 151 936 o | 7 916 392 o | −235 544 o (−2,889 %) | propre, précédent amont `LINT-ACPI`, `acpi0`/GICv3/PL011/PCI + virtio intacts, symboles `fdt`/`ofw` 592 → 56, `FDT` hors de la config effective |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1094,6 +1095,37 @@ Effet mesuré : **−371 936 o (−4,363 %)** (`text` −316 402 o). Boot propre
 (`/boot/efi`), `GEOM_LABEL`, `devfs`, ni le mécanisme de récupération (boot environment +
 `GENERIC` packagé). Le boot environment `avant-soustraction-ffs` et le `GENERIC` packagé
 permettent le retour arrière.
+
+### Passe 53 — framework Flattened Device Tree inutilisé (`FDT`)
+
+Passe 53 : retrait de **`options FDT`**, déclarée par chaque configuration de plateforme
+arm64 (héritée via `include GENERIC` → `sys/arm64/conf/std.*` : `std.virt:27`,
+`std.arm:22`, `std.broadcom:33`, `std.cavium:26`, `std.marvell:54`…, soit une quinzaine
+de déclarations redondantes). L'option compile le **framework Flattened Device Tree** —
+le mécanisme d'énumération de bus : `dev/fdt/*` (`fdt_common.c`, `simplebus.c`,
+`fdt_clock.c`… ; `optional fdt`, `conf/files:1701-1709`), `dev/ofw/*` (`ofw_bus_subr.c`,
+`ofw_fdt.c`, `openfirm.c`… ; `optional fdt`, `conf/files:2621-2631`) et
+`contrib/libfdt/*` (`conf/files:620-625`).
+
+Ce n'est pas un sous-système fonctionnel exploité ailleurs (comme `INET6`/`TMPFS`), mais
+le **mécanisme d'énumération de bus** dont la cible n'a pas besoin : la VM démarre via
+**UEFI/ACPI** — `dmesg` montre `acpi0`, et tous les bus réels s'attachent par ACPI
+(`acpi0` → `psci0`/`gic0` ; PCI via `pci_host_generic_acpi.c` ; console PL011 `uart0` ;
+`virtio_blk`/`vtnet`/`virtio_gpu`). Aucun arbre FDT n'est passé au noyau
+(`arm64_bus_method = ARM64_BUS_ACPI`).
+
+Le retrait s'appuie sur un **précédent amont** : FreeBSD fournit
+`sys/arm64/conf/LINT-ACPI` (`include ../../conf/NOTES` ; `nooptions FDT`) — une
+configuration arm64 **ACPI seule sans FDT** est donc un usage supporté par l'amont, sans
+patch (principe 2).
+
+Effet mesuré : **−235 544 o (−2,889 %)**, symboles `fdt`/`ofw`/`OF_` liés **592 → 56**,
+`FDT` absent de `opt_global.h` et de la config effective. Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `acpi0` + GICv3 attachés, `zpool` `ONLINE`, 11 points de
+montage ZFS + `devfs`, `/boot/efi` monté, `vtnet0` IPv4 `10.0.2.15` intacte, 37
+`device`). NE SONT PAS touchés : `acpi`, `pci`, GICv3, `uart`/`pl011`, `virtio*`/`vtnet`,
+ZFS, la pile réseau ni le mécanisme de récupération. Le boot environment
+`avant-soustraction-fdt` et le `GENERIC` packagé permettent le retour arrière.
 
 ### Éléments examinés mais non retenus
 

@@ -1363,3 +1363,36 @@ nooptions	TMPFS
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	SOFTUPDATES
 nooptions	FFS
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 53 — 2026-12-12 : framework Flattened Device Tree (FDT)
+# inutilisé — la cible démarre en ACPI (nooptions FDT)
+# ---------------------------------------------------------------------------
+# `options FDT` est déclarée par chaque configuration de plateforme arm64
+# (héritée via `include GENERIC` → `sys/arm64/conf/std.*` : `std.virt:27`,
+# `std.arm:22`, `std.broadcom:33`, `std.cavium:26`, `std.marvell:54`, … soit une
+# quinzaine de déclarations redondantes). L'option compile le **framework
+# Flattened Device Tree** : `dev/fdt/*` (`fdt_common.c`, `simplebus.c`,
+# `fdt_clock.c`… ; `optional fdt`, `conf/files:1701-1709`), `dev/ofw/*`
+# (`ofw_bus_subr.c`, `ofw_fdt.c`, `openfirm.c`… ; `optional fdt`,
+# `conf/files:2621-2631`) et `contrib/libfdt/*` (`conf/files:620-625`).
+# Contrairement aux passes 50-52, ce n'est pas un sous-système fonctionnel
+# exploité ailleurs : c'est le **mécanisme d'énumération de bus**, dont la cible
+# n'a pas besoin. Vérifié (boot réel, `releng/15.1`) : la VM démarre via
+# **UEFI/ACPI** — aucune ligne `fdt`/`dtb` au boot, `dmesg` montre `acpi0`, et
+# tous les bus réels (PCI, GICv3, UART PL011 `uart0`, virtio-blk/net/gpu)
+# s'attachent par ACPI (`arm64_bus_method = ARM64_BUS_ACPI`). Le framework FDT
+# est donc **inerte** ; ses seuls consommateurs compilés serait les pilotes
+# FDT (`optional fdt …`), déjà `nodevice` pour l'essentiel.
+# Précédent **amont** : FreeBSD fournit `sys/arm64/conf/LINT-ACPI` dont la seule
+# ligne de réglage est `nooptions FDT` (`LINT-ACPI:4`) — une configuration arm64
+# ACPI seule **sans** FDT est donc un usage supporté par l'amont (principe 2 :
+# pas de patch, simple option de configuration).
+# Le retrait supprime `dev/fdt/`, `dev/ofw/`, `contrib/libfdt/` et **tous** les
+# fichiers `optional fdt` non autrement activés.
+# NE SONT PAS touchés : `acpi` (bus ACPI), `pci` (`pci_host_generic_acpi.c`),
+# GICv3, `uart`/`pl011` (console), `virtio*`/`vtnet`, ZFS, la pile réseau ni le
+# mécanisme de récupération. Repli : `bectl activate avant-soustraction-fdt`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	FDT
