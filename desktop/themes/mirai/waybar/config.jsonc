@@ -1,5 +1,5 @@
-// MIRAI — barre d'état (waybar), thème « Wired / NERV ».
-// La télémétrie est fournie par status.sh (sortie JSON). Style : waybar/style.css.
+// MIRAI — status bar (waybar), "Wired / NERV" theme.
+// Telemetry comes from status.sh (JSON output). Styling: waybar/style.css.
 {
   "layer": "top",
   "position": "top",
@@ -8,7 +8,7 @@
 
   "modules-left": ["custom/brand", "sway/workspaces", "sway/mode"],
   "modules-center": ["custom/wired", "custom/kernel", "custom/be", "custom/pool", "custom/mods"],
-  "modules-right": ["custom/eq", "cpu", "memory", "disk", "custom/net", "custom/scan", "clock"],
+  "modules-right": ["custom/eq", "cpu", "memory", "disk", "custom/net", "custom/scan", "custom/ime", "clock"],
 
   "custom/brand": {
     "format": "{}",
@@ -77,9 +77,23 @@
     "tooltip": true
   },
 
+  // --- Input method (fcitx5) ------------------------------------------------
+  // Left click toggles the method on/off; right click cycles to the next
+  // engine (latin -> japanese -> chinese -> cyrillic). The label refreshes
+  // every couple of seconds so the bar tracks state changes made elsewhere.
+  "custom/ime": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh ime",
+    "interval": 2,
+    "return-type": "json",
+    "tooltip": true,
+    "on-click": "sh -c 'fcitx5-remote -t'",
+    "on-click-right": "sh /usr/local/etc/mirai/theme/status.sh ime-next"
+  },
+
   // --- Animations -----------------------------------------------------------
-  // Scripts permanents : chaque ligne imprimée rafraîchit le module (d'où
-  // l'absence d'« interval »). Ils s'arrêtent d'eux-mêmes si la barre disparaît.
+  // Long-running scripts: each printed line refreshes the module (hence no
+  // "interval"). They stop on their own once the bar is gone.
   "custom/wired": {
     "format": "{}",
     "exec": "sh /usr/local/etc/mirai/theme/status.sh anim wired",

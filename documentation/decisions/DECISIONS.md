@@ -389,6 +389,9 @@ en root) :
   de session D-Bus créé pour la session et que tous les clients s'y connectent.
 - **Rendu** : les polices de repli sont câblées explicitement dans le terminal (`foot.ini`, liste
   fontconfig) et la barre (`waybar/style.css`, liste `font-family`).
+- **Indicateur IME** : la barre expose un module `custom/ime` (alimenté par `status.sh ime` /
+  `ime-next`) qui affiche l'état de fcitx5 — `A` en saisie directe, ou le glyphe du moteur actif
+  (`あ`, `中`, `RU`) en couleur. Clic gauche : bascule ; clic droit : moteur suivant.
 
 **Justification.** Les locales UTF-8 étant déjà dans la base, le coût se limite aux polices (couverture
 d'affichage) et à fcitx5 (couverture de saisie). Une pile fontconfig unique évite de configurer chaque

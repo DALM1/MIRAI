@@ -6,7 +6,7 @@
 #   * alimente la barre d'état (waybar) en JSON : brand, kernel, be, pool, mods ;
 #   * imprime le bandeau de session (console) : « motd ».
 #
-# Usage : status.sh [brand|kernel|be|pool|mods|net|motd]
+# Usage : status.sh [brand|kernel|be|pool|mods|net|ime|ime-next|motd]
 #         status.sh anim <eq|wired|scan> [once]
 #           -> animation : imprime une ligne JSON en boucle (la barre se
 #              rafraîchit à chaque ligne). « once » n'affiche qu'une trame.
@@ -109,6 +109,45 @@ net)
 	else
 		json "NET --" "aucune adresse sur ${ifn:-aucune interface}" "net-down"
 	fi
+	;;
+ime)
+	# Input method state (fcitx5). fcitx5-remote talks to fcitx5 over the
+	# session D-Bus, inherited from the bar (a child of sway, itself started
+	# under dbus-run-session). "A" means direct (Latin) input; the engine
+	# glyph is shown whenever the method is active.
+	if ! fcitx5-remote --check >/dev/null 2>&1; then
+		json "IME --" "fcitx5 injoignable" "ime-na"
+	else
+		st="$(fcitx5-remote 2>/dev/null)"
+		im="$(fcitx5-remote -n 2>/dev/null)"
+		if [ "$st" = "2" ]; then
+			case "$im" in
+			keyboard-us) l="EN" ;;
+			keyboard-ru) l="RU" ;;
+			anthy) l="あ" ;;
+			pinyin) l="中" ;;
+			*) l="IME" ;;
+			esac
+			json "$l" "méthode de saisie : ${im} (active) — clic : désactiver · clic droit : moteur suivant" "ime-on"
+		else
+			json "A" "saisie directe (latin) — clic : activer · clic droit : moteur suivant" "ime-off"
+		fi
+	fi
+	;;
+ime-next)
+	# Cycle to the next engine (latin -> japanese -> chinese -> cyrillic).
+	# keyboard-us is fcitx5's base layout: selecting it already yields the
+	# inactive (direct) state, so forcing it on would bounce back to the
+	# previous method. Only real engines are explicitly activated.
+	case "$(fcitx5-remote -n 2>/dev/null)" in
+	keyboard-us) nxt=anthy ;;
+	anthy) nxt=pinyin ;;
+	pinyin) nxt=keyboard-ru ;;
+	keyboard-ru) nxt=keyboard-us ;;
+	*) nxt=anthy ;;
+	esac
+	fcitx5-remote -s "$nxt" 2>/dev/null
+	[ "$nxt" = "keyboard-us" ] || fcitx5-remote -o 2>/dev/null
 	;;
 anim)
 	anim "${2:-eq}" "${3:-loop}"

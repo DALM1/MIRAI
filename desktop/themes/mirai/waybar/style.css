@@ -22,7 +22,7 @@ window#waybar {
 
 /* Every module except the brand is separated by a faint orange rule. */
 #custom-kernel, #custom-be, #custom-pool, #custom-mods, #custom-net,
-#custom-wired, #custom-eq, #custom-scan,
+#custom-wired, #custom-eq, #custom-scan, #custom-ime,
 #cpu, #memory, #disk, #clock, #workspaces {
   padding: 0 11px;
   border-right: 1px solid rgba(255, 106, 0, 0.28);
@@ -73,6 +73,14 @@ window#waybar {
 #custom-net.net-down { color: #E2231A; }
 #custom-pool.ok   { color: #FF9E00; }
 #custom-pool.warn { color: #E2231A; }
+
+/* --- Input method ---
+   Off (direct latin) is dim, on (engine active) lights up in Wired cyan,
+   and an unreachable fcitx5 raises the alert red. */
+#custom-ime           { font-weight: 700; }
+#custom-ime.ime-off   { color: #4B5563; }
+#custom-ime.ime-on    { color: #22D3EE; }
+#custom-ime.ime-na    { color: #E2231A; }
 
 /* --- Resources --- */
 #cpu     { color: #FF6A00; }

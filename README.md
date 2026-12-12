@@ -177,7 +177,10 @@ centralisé sous [`desktop/i18n/`](desktop/i18n/) et appliqué par
   ([`waybar/style.css`](desktop/themes/mirai/waybar/style.css)).
 
 Bascule de moteur : `Ctrl+Espace` active/désactive l'IME ; le moteur actif se choisit dans le menu
-fcitx5 (`Ctrl+Shift` passe au suivant). Décision associée :
+fcitx5 (`Ctrl+Shift` passe au suivant). La barre d'état expose aussi un **indicateur IME**
+(`custom/ime`) : `A` en veille (saisie latin directe), ou le glyphe du moteur actif (`あ` japonais,
+`中` chinois, `RU` cyrillique) en Wired cyan. **Clic gauche** bascule l'IME, **clic droit** passe au
+moteur suivant (`status.sh ime` / `ime-next`). Décision associée :
 [ADR-0013](documentation/decisions/DECISIONS.md).
 
 ## Gestionnaire de paquets (pacman)
