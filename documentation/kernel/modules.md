@@ -114,6 +114,7 @@ toucher au noyau résident ni au chemin de boot.
    boot + ses dépendances) et ne livrer que celle-ci — par `MODULES_OVERRIDE` au
    `buildkernel`, ou par sélection à l'assemblage de l'image (Phase 7). Gain d'empreinte
    potentiel ≈ 35 Mo, sans risque sur la cible actuelle (devices fixes).
+   *(Fait — voir §8.)*
 3. **Conserver la voie module** pour toute fonctionnalité **future non nécessaire au
    boot** (cf. `kernel/modules/`), conformément à ARCHITECTURE §3.
 
@@ -126,3 +127,45 @@ toucher au noyau résident ni au chemin de boot.
   (étude non destructive).
 - `/boot/kernel/` est le repli GENERIC packagé : sa taille n'est pas un coût propre à
   MIRAI.
+
+## 8. Passe réalisée — réduction de l'ensemble de modules
+
+Suite à la recommandation §6.2, une liste minimale a été appliquée au build **et**
+validée par un boot réel.
+
+- **Liste retenue** : `MODULES_OVERRIDE="zfs acl_nfs4 xdr hid virtio"` — exactement le
+  jeu chargé au boot (ZFS + ACL NFSv4 + XDR + chaîne HID + transports virtio, `if_vtnet`
+  compris), sous-arbres sélectionnés **récursivement**.
+- **Mécanisme** : `sys/modules/Makefile` remplace la liste de premier niveau
+  (`SUBDIR=${MODULES_OVERRIDE}`) ; `installkernel` (via `modules-install`) n'installe
+  alors que ces sous-arbres.
+
+| Grandeur | Avant | Après |
+| --- | --- | --- |
+| Modules `.ko` dans `/boot/kernel.MIRAI/` | 663 | **30** |
+| Taille de `/boot/kernel.MIRAI/` | 42 Mo alloués | **7,1 Mo alloués** |
+| Modules chargés au boot (`kldstat`) | 7 (dont noyau) | 7 (inchangé) |
+| Noyau `kernel` | 7 815 232 o | 7 815 232 o (inchangé) |
+
+Écart : **≈ −35 Mo** sur l'empreinte livrée, sans toucher au noyau résident ni au chemin
+de boot.
+
+**Validation** (boot réel, `mirai-dev.sh status`/`diag`) : ident `MIRAI`,
+`bootfile=/boot/kernel.MIRAI/kernel`, racine ZFS montée, `vtnet0`/`lo0` opérationnels,
+aucune erreur de chargement de module dans `dmesg`, mêmes 7 modules chargés qu'avant.
+Mesures `avant-modules-minimaux` / `apres-modules-minimaux` : noyau 7 815 232 o,
+7 modules. **Repli** : boot environment `avant-modules-minimaux` et jeu complet conservé
+dans `/boot/kernel.MIRAI.old`.
+
+```sh
+MODULES_OVERRIDE="zfs acl_nfs4 xdr hid virtio"
+sudo env MODULES_OVERRIDE="$MODULES_OVERRIDE" \
+  make -C /usr/src -j"$(sysctl -n hw.ncpu)" buildkernel \
+       TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI
+sudo env MODULES_OVERRIDE="$MODULES_OVERRIDE" \
+  make -C /usr/src -j"$(sysctl -n hw.ncpu)" installkernel \
+       TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI INSTKERNNAME=kernel.MIRAI
+```
+
+La liste est celle de la **cible QEMU actuelle** (jeu de périphériques fixe) ; tout ajout
+matériel impose de l'enrichir — ou de revenir à l'ensemble complet (`ALL_MODULES`).

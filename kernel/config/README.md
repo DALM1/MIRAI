@@ -60,6 +60,29 @@ Au démarrage, `kern.bootfile` doit valoir `/boot/kernel.MIRAI/kernel`. Le menu 
 chargeur détecte automatiquement les deux noyaux (`kernels_autodetect`), ce qui rend le
 repli immédiat sans outil supplémentaire.
 
+### Ensemble de modules livré (`MODULES_OVERRIDE`)
+
+Par défaut, `buildkernel`/`installkernel` construisent et installent **tous** les modules
+de `sys/modules` (663 `.ko`, ≈ 39 Mo), alors que la cible n'en charge que quelques-uns.
+Pour ne livrer que le jeu nécessaire, on restreint le build par `MODULES_OVERRIDE` (variable
+lue par `sys/modules/Makefile` : `SUBDIR=${MODULES_OVERRIDE}`, sélection **récursive** des
+sous-arbres) :
+
+```sh
+MODULES_OVERRIDE="zfs acl_nfs4 xdr hid virtio"
+sudo env MODULES_OVERRIDE="$MODULES_OVERRIDE" \
+  make -C /usr/src -j"$(sysctl -n hw.ncpu)" buildkernel \
+       TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI
+sudo env MODULES_OVERRIDE="$MODULES_OVERRIDE" \
+  make -C /usr/src -j"$(sysctl -n hw.ncpu)" installkernel \
+       TARGET=arm64 TARGET_ARCH=aarch64 KERNCONF=MIRAI INSTKERNNAME=kernel.MIRAI
+```
+
+Résultat mesuré : `/boot/kernel.MIRAI/` passe de 663 `.ko` (42 Mo) à 30 `.ko` (7,1 Mo),
+soit **≈ −35 Mo** d'empreinte livrée, boot inchangé (mêmes 7 modules chargés). La liste est
+celle de la cible QEMU actuelle : tout ajout matériel impose de l'enrichir, ou de revenir à
+l'ensemble complet (`ALL_MODULES`). Détails et relevés : `documentation/kernel/modules.md` §8.
+
 ### Compilation depuis l'hôte, sans console
 
 La passerelle de développement `mirai-dev.sh` (routine « delamain ») pilote la VM à

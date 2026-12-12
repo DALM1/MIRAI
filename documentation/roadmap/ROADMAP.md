@@ -116,12 +116,12 @@ noyau est passé de 18 590 360 à 7 815 232 o (−10 775 128 o, −57,9 %).
 La suite retire, mesurés, les éléments inutiles à la cible (voir `kernel/config/README.md`,
 « Passes soustractives »).
 
-L'étude des modules loadables (non destructive) est faite : le noyau reste à 7 815 232 o
-(31 `device`, 33 `options`), mais `/boot/kernel.MIRAI/` embarque encore 663 `.ko`
-(≈ 39 Mo) dont seuls ≈ 3,9 Mo sont chargés au boot. Convertir un `device` statique en
-module ne réduit pas l'empreinte livrée ; le gisement réel (≈ 35 Mo, « mini-root ») est
-l'ensemble de modules non filtré, à traiter par liste minimale au build/image
-(`documentation/kernel/modules.md`).
+L'étude des modules loadables est faite **et suivie d'effet** : le noyau reste à 7 815 232 o
+(31 `device`, 33 `options`), et `/boot/kernel.MIRAI/` est passé de 663 `.ko` (≈ 39 Mo) à
+**30 `.ko` (7,1 Mo, ≈ −35 Mo)** par `MODULES_OVERRIDE="zfs acl_nfs4 xdr hid virtio"`, boot
+réel validé (mêmes 7 modules chargés). Convertir un `device` statique en module ne réduit pas
+l'empreinte livrée ; le gisement réel (« mini-root ») était l'ensemble de modules non filtré,
+désormais traité par liste minimale au build (`documentation/kernel/modules.md` §8).
 
 **Livrable.** Un kernel identifiable, compilable, démarrant de façon reproductible.
 
