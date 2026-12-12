@@ -17,6 +17,7 @@
 #   mirai-dev.sh diag              collecte un instantané de diagnostic kernel
 #   mirai-dev.sh measure [label]   relève les mesures noyau reproductibles
 #   mirai-dev.sh gui               démarre la session Wayland et ouvre la session VNC
+#   mirai-dev.sh i18n              installe le support multilingue (polices + méthode de saisie)
 #
 # Deux routines portent un nom emprunté à la culture populaire :
 #   * « faraday »  — le transfert : pousse le dépôt de l'hôte vers la VM.
@@ -54,7 +55,7 @@ REPO="${MIRAI_REPO:-$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)}"
 err() { printf 'mirai-dev: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
 
-ssh_run() { # ssh_run <utilisateur> <commande...>
+ssh_run() { # ssh_run <user> <command...>
 	user="$1"
 	shift
 	ssh -i "$KEY" -p "$SSH_PORT" \
@@ -75,7 +76,7 @@ require_vm() {
 		err "VM injoignable ($DEV_USER@localhost:$SSH_PORT) — la démarrer : mirai-vm.sh run"
 }
 
-# « faraday » — transfert du dépôt de l'hôte vers la VM ----------------------
+# "faraday" — push the repository from the host to the VM --------------------
 cmd_push() {
 	require_key
 	require_vm
@@ -91,7 +92,7 @@ cmd_push() {
 	log "dépôt synchronisé"
 }
 
-# « delamain » — exécution distante -----------------------------------------
+# "delamain" — remote execution ---------------------------------------------
 cmd_run() {
 	require_key
 	require_vm
@@ -135,7 +136,7 @@ cmd_bootstrap() {
 		root@localhost 'sh -s' <"$prov"
 }
 
-# Compilation du noyau MIRAI directement dans la VM (nécessite /usr/src).
+# Build the MIRAI kernel directly inside the VM (requires /usr/src).
 cmd_kernel() {
 	require_key
 	require_vm
@@ -195,7 +196,7 @@ cmd_diag() {
 		'
 }
 
-# Relevé de mesures noyau reproductible (« mesure avant de retirer »).
+# Reproducible kernel measurements ("measure before removing").
 cmd_measure() {
 	require_key
 	require_vm
@@ -207,12 +208,27 @@ cmd_measure() {
 		root@localhost "sh '$DEV_DIR/tools/kernel-measure.sh' '$label'"
 }
 
-# « gui » — session graphique Wayland (headless + wayvnc) --------------------
-# Pousse le mot de passe VNC (vnc-password.txt à la racine du dépôt) dans la VM,
-# démarre la session dans la VM (idempotent), puis l'expose à l'hôte : via la
-# redirection de port QEMU si la VM a été démarrée avec le forward
-# (MIRAI_WAYVNC_PORT), sinon via un tunnel SSH de secours. Ouvre enfin le client
-# d'écran local sur vnc://localhost:$WAYVNC_PORT.
+# "i18n" — multilingual support (fonts + input method) in the VM -------------
+# Pushes desktop/i18n/ into the VM and applies it as root: Noto CJK fonts,
+# fcitx5 (anthy + pinyin engines) and the fontconfig stack. Idempotent.
+cmd_i18n() {
+	require_key
+	require_vm
+	i18n_dir="$REPO/desktop/i18n"
+	[ -f "$i18n_dir/setup-i18n.sh" ] || err "script i18n introuvable : $i18n_dir/setup-i18n.sh"
+	log "installation du support multilingue (polices + méthode de saisie)"
+	tar -C "$i18n_dir" -cf - . | ssh -i "$KEY" -p "$SSH_PORT" \
+		-o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		root@localhost 'rm -rf /usr/local/etc/mirai/i18n && mkdir -p /usr/local/etc/mirai/i18n && tar -C /usr/local/etc/mirai/i18n -xf - && sh /usr/local/etc/mirai/i18n/setup-i18n.sh' | sed 's/^/    /'
+}
+
+# "gui" — graphical Wayland session (headless + wayvnc) ---------------------
+# Pushes the VNC password (vnc-password.txt at the repository root) into the VM,
+# starts the session inside the VM (idempotent), then exposes it to the host:
+# through the QEMU port forward if the VM was started with it
+# (MIRAI_WAYVNC_PORT), otherwise through a fallback SSH tunnel. Finally opens the
+# local screen client on vnc://localhost:$WAYVNC_PORT.
 cmd_gui() {
 	require_key
 	require_vm
@@ -239,8 +255,8 @@ cmd_gui() {
 			root@localhost 'rm -rf /usr/local/etc/mirai/theme && mkdir -p /usr/local/etc/mirai/theme && tar -C /usr/local/etc/mirai/theme -xf -'
 	fi
 
-	# Composants du shell Wayland : poussés puis compilés pour la cible (le
-	# binaire est aarch64/FreeBSD, il se compile donc dans la VM, pas sur l'hôte).
+	# Wayland shell components: pushed then built for the target (the binary is
+	# aarch64/FreeBSD, so it is built inside the VM, not on the host).
 	shell_dir="$REPO/desktop/shell"
 	if [ -d "$shell_dir" ] && [ -f "$shell_dir/build.sh" ]; then
 		log "compilation des composants du shell (mirai-wallpaper)"
@@ -249,6 +265,11 @@ cmd_gui() {
 			-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
 			root@localhost 'rm -rf /usr/local/etc/mirai/shell && mkdir -p /usr/local/etc/mirai/shell && tar -C /usr/local/etc/mirai/shell -xf - && sh /usr/local/etc/mirai/shell/build.sh' | sed 's/^/    /'
 	fi
+
+	# Multilingual support: the session renders Latin/Cyrillic/CJK only once the
+	# fonts and the input method are installed. Faces are read at client start,
+	# so this runs before the session is (re)started below. Idempotent.
+	cmd_i18n
 
 	log "démarrage de la session Wayland dans la VM"
 	ssh -i "$KEY" -p "$SSH_PORT" \
@@ -295,6 +316,7 @@ kernel-debug) shift; cmd_kernel_debug "$@" ;;
 diag) shift; cmd_diag "$@" ;;
 measure) shift; cmd_measure "$@" ;;
 gui) shift; cmd_gui "$@" ;;
+i18n) shift; cmd_i18n "$@" ;;
 "" | -h | --help | help) usage ;;
 *) err "commande inconnue : $1 (voir --help)" ;;
 esac

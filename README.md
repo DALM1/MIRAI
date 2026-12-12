@@ -153,6 +153,33 @@ Animations et GIFs, **jamais placés dans une zone de lecture ni de saisie** :
 Décisions associées : [ADR-0009](documentation/decisions/DECISIONS.md) (compositor),
 ADR-0011 (fond animé par client natif), ADR-0012 (identité visuelle et animations).
 
+## Support multilingue (latin, cyrillique, japonais, chinois)
+
+MIRAI **affiche et saisit** les textes en latin, cyrillique, japonais et chinois. Le support est
+centralisé sous [`desktop/i18n/`](desktop/i18n/) et appliqué par
+[`setup-i18n.sh`](desktop/i18n/setup-i18n.sh) (idempotent, en root dans la VM — directement ou via
+`mirai-dev.sh i18n`, qui est aussi appelé par `mirai-dev.sh gui`).
+
+- **Polices** — Noto : `noto-basic` (latin + cyrillique), `noto-jp` / `noto-sc` / `noto-tc` / `noto-kr`
+  (CJK). Elles sont assemblées en une pile unique par le *drop-in* fontconfig
+  [`fontconfig-mirai.conf`](desktop/i18n/fontconfig-mirai.conf), installé en
+  `/usr/local/etc/fonts/conf.d/99-mirai.conf`.
+- **Locales** — les locales UTF-8 (`en_US`, `ja_JP`, `zh_CN`, `ru_RU`) **sont déjà fournies par la
+  base FreeBSD** ; la session en sélectionne une via `MIRAI_LANG` (défaut `en_US.UTF-8`) dans
+  [`session-headless.sh`](desktop/compositor/session-headless.sh).
+- **Saisie (IME)** — `fcitx5` avec les moteurs `anthy` (japonais) et `pinyin` (chinois), plus les
+  claviers US (latin) et RU (cyrillique). Le profil [`fcitx5/profile`](desktop/i18n/fcitx5/profile)
+  est installé dans `~/.config/fcitx5/`. `sway.conf` lance `fcitx5 -d` pour qu'il partage le bus de
+  session D-Bus ; les clients GTK/Qt/X s'y connectent via `GTK_IM_MODULE` / `QT_IM_MODULE` /
+  `XMODIFIERS`.
+- **Rendu** — les polices de repli sont câblées explicitement dans le terminal
+  ([`foot.ini`](desktop/themes/mirai/foot.ini)) et la barre
+  ([`waybar/style.css`](desktop/themes/mirai/waybar/style.css)).
+
+Bascule de moteur : `Ctrl+Espace` active/désactive l'IME ; le moteur actif se choisit dans le menu
+fcitx5 (`Ctrl+Shift` passe au suivant). Décision associée :
+[ADR-0013](documentation/decisions/DECISIONS.md).
+
 ## Gestionnaire de paquets (pacman)
 
 MIRAI embarque **pacman** (port `sysutils/pacman`, libalpm) comme gestionnaire

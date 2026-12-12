@@ -1,9 +1,11 @@
-/* MIRAI — style de la barre (waybar) : console d'instrumentation « NERV ».
-   Noir profond, orange d'alerte, cyan du Wired. Angles vifs, typographie
-   monospace espacée, séparateurs fins. */
+/* MIRAI — status bar style (waybar): "NERV" instrumentation console.
+   Deep black, alert orange, Wired cyan. Sharp angles, spaced monospace
+   typography, thin separators. */
 
 * {
-  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  /* Latin + Cyrillic via JetBrains Mono, then the Noto CJK faces for
+     Japanese and Chinese, then a neutral fallback. */
+  font-family: "JetBrains Mono", "Noto Sans Mono CJK JP", "Noto Sans Mono CJK SC", "Noto Sans Mono CJK TC", "DejaVu Sans Mono", monospace;
   font-size: 12px;
   font-weight: 500;
   min-height: 0;
@@ -18,7 +20,7 @@ window#waybar {
   border-bottom: 2px solid #FF6A00;
 }
 
-/* Chaque module sauf la marque est séparé par un trait orange estompé. */
+/* Every module except the brand is separated by a faint orange rule. */
 #custom-kernel, #custom-be, #custom-pool, #custom-mods, #custom-net,
 #custom-wired, #custom-eq, #custom-scan,
 #cpu, #memory, #disk, #clock, #workspaces {
@@ -26,14 +28,14 @@ window#waybar {
   border-right: 1px solid rgba(255, 106, 0, 0.28);
 }
 
-/* --- Marque : carré orange plein, texte noir --- */
+/* --- Brand: solid orange square, black text --- */
 #custom-brand {
   color: #06070A;
   background: #FF6A00;
   font-weight: 700;
   padding: 0 16px;
   letter-spacing: 0.22em;
-  /* Pulsation lente : le cœur du système bat. */
+  /* Slow pulse: the heart of the system beats. */
   animation: brandpulse 2.6s ease-in-out infinite alternate;
 }
 
@@ -42,7 +44,7 @@ window#waybar {
   to   { background: #C24E00; }
 }
 
-/* --- Espaces de travail : canaux --- */
+/* --- Workspaces: channels --- */
 #workspaces button {
   padding: 0 9px;
   color: #6B7480;
@@ -63,7 +65,7 @@ window#waybar {
 }
 #workspaces button:hover { color: #FF6A00; }
 
-/* --- Télémétrie noyau / stockage --- */
+/* --- Kernel / storage telemetry --- */
 #custom-kernel { color: #22D3EE; }
 #custom-be     { color: #9AA4B2; }
 #custom-mods   { color: #6B7480; }
@@ -72,7 +74,7 @@ window#waybar {
 #custom-pool.ok   { color: #FF9E00; }
 #custom-pool.warn { color: #E2231A; }
 
-/* --- Ressources --- */
+/* --- Resources --- */
 #cpu     { color: #FF6A00; }
 #memory  { color: #FF9E00; }
 #disk    { color: #9AA4B2; }
@@ -83,7 +85,7 @@ window#waybar {
 #custom-wired { color: #22D3EE; letter-spacing: 0; }
 #custom-scan  { color: #FF9E00; }
 
-/* --- Alarmes --- */
+/* --- Alarms --- */
 @keyframes alarm {
   from { background: transparent; }
   to   { background: rgba(226, 35, 26, 0.9); color: #06070A; }

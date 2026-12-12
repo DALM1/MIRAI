@@ -1,0 +1,33 @@
+# MIRAI - fcitx5 input method profile.
+#
+# Installed as ~/.config/fcitx5/profile by desktop/i18n/setup-i18n.sh.
+# One group with four engines, switchable at runtime with Ctrl+Space (toggle)
+# and Ctrl+Shift (next group) / the configured shortcut:
+#   * keyboard-us  - Latin (US)
+#   * keyboard-ru  - Cyrillic (Russian)
+#   * anthy        - Japanese (ja-fcitx5-anthy)
+#   * pinyin       - Chinese (zh-fcitx5-chinese-addons, Simplified)
+
+[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=keyboard-us
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=keyboard-ru
+Layout=
+
+[Groups/0/Items/2]
+Name=anthy
+Layout=
+
+[Groups/0/Items/3]
+Name=pinyin
+Layout=
+
+[GroupOrder]
+0=Default

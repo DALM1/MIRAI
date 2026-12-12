@@ -360,6 +360,50 @@ est volontairement modérée.
 
 ---
 
+## ADR-0013 — Support multilingue : latin, cyrillique, japonais, chinois
+
+- **Date** : 12 décembre 2026
+- **Statut** : accepté
+
+**Contexte.** MIRAI doit **afficher et saisir** du texte en latin, cyrillique, japonais et chinois.
+Cela suppose trois choses : une couverture de polices pour ces écritures, une locale UTF-8 de session,
+et une **méthode de saisie** (IME) pour le japonais et le chinois — le latin et le cyrillique se tapent
+avec le bon agencement de clavier.
+
+**Décision.** Centraliser le support sous `desktop/i18n/`, appliqué par `setup-i18n.sh` (idempotent,
+en root) :
+
+- **Polices** : Noto — `noto-basic` (latin, cyrillique, symboles) et `noto-jp` / `noto-sc` / `noto-tc`
+  / `noto-kr` (CJK) — assemblées en une pile unique par un *drop-in* fontconfig installé en
+  `/usr/local/etc/fonts/conf.d/99-mirai.conf`, qui couvre `monospace`, `sans-serif` et `serif` et
+  ajoute un repli sensible à la langue (`ja`, `zh-cn`, `zh-tw`).
+- **Locale** : les locales UTF-8 (`en_US`, `ja_JP`, `zh_CN`, `ru_RU`) **sont déjà fournies par la base
+  FreeBSD** (`/usr/share/locale`) ; aucune génération (`localedef`) n'est nécessaire. La session
+  sélectionne la locale via `MIRAI_LANG` (défaut `en_US.UTF-8`) dans `session-headless.sh`, qui exporte
+  aussi `MM_CHARSET=UTF-8`.
+- **Saisie** : `fcitx5` (avec `fcitx5-gtk3`) et les moteurs `anthy` (japonais) et `pinyin` (chinois,
+  `zh-fcitx5-chinese-addons`), plus `xkeyboard-config`. Un profil fcitx5 pose quatre moteurs (clavier
+  US, clavier RU, anthy, pinyin) et fait de `keyboard-us` le moteur par défaut.
+- **Intégration à la session** : `sway.conf` lance `fcitx5 -d` et `session-headless.sh` exporte
+  `GTK_IM_MODULE` / `QT_IM_MODULE` / `XMODIFIERS` / `INPUT_METHOD=fcitx`, afin que l'IME partage le bus
+  de session D-Bus créé pour la session et que tous les clients s'y connectent.
+- **Rendu** : les polices de repli sont câblées explicitement dans le terminal (`foot.ini`, liste
+  fontconfig) et la barre (`waybar/style.css`, liste `font-family`).
+
+**Justification.** Les locales UTF-8 étant déjà dans la base, le coût se limite aux polices (couverture
+d'affichage) et à fcitx5 (couverture de saisie). Une pile fontconfig unique évite de configurer chaque
+application séparément. Lancer fcitx5 depuis la session — plutôt qu'un script de connexion distinct —
+garantit qu'il partage le bus D-Bus que `session-headless.sh` crée : c'est la condition pour que les
+moteurs GTK/Qt fonctionnent. `noto-basic` couvre déjà le cyrillique ; aucune police supplémentaire n'est
+requise pour lui.
+
+**Conséquences.** Les polices Noto ajoutent environ 2 Gio sur disque ; le rendu CJK est **logiciel**
+(`pixman`, ADR-0009), sans incidence sur la lisibilité. Le thème évolue en un point (le *drop-in* et les
+listes de polices des clients). Le poste de production fixera la locale par défaut et le moteur IME par
+utilisateur ; cet ADR ne fige que le socle.
+
+---
+
 ## Différés (à traiter dans une phase ultérieure)
 
 - ~~**ADR à venir — Compositor Wayland.**~~ **Clos par l'ADR-0009 : Sway retenu.**
