@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- MIRAI OS — fond d'écran « Wired / NERV ».
+       Rendu : rsvg-convert -w 1920 -h 1080 wallpaper.svg -o wallpaper.png -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0A0C11"/>
+      <stop offset="0.6" stop-color="#06070A"/>
+      <stop offset="1" stop-color="#030408"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF6A00" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#FF6A00" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF6A00" stop-opacity="1"/>
+      <stop offset="0.7" stop-color="#FF6A00" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#FF6A00" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M80 0 H0 V80" fill="none" stroke="#161E2B" stroke-width="1"/>
+    </pattern>
+    <pattern id="scan" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect width="6" height="1" fill="#000000" opacity="0.16"/>
+    </pattern>
+    <polygon id="hex" points="92,0 46,80 -46,80 -92,0 -46,-80 46,-80" fill="none" stroke-width="2"/>
+    <path id="corner" d="M0,44 V0 H44" fill="none" stroke="#FF6A00" stroke-width="3"/>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <rect width="1920" height="1080" fill="url(#grid)" opacity="0.55"/>
+
+  <!-- Bande diagonale (écho de la « lumière » NERV) -->
+  <polygon points="0,0 660,0 360,1080 0,1080" fill="url(#band)"/>
+  <polygon points="0,0 470,0 170,1080 0,1080" fill="#FF6A00" opacity="0.045"/>
+
+  <!-- Motif hexagonal (le Wired) -->
+  <g stroke="#22D3EE" opacity="0.18">
+    <use xlink:href="#hex" transform="translate(1520,270)"/>
+    <use xlink:href="#hex" transform="translate(1660,412) scale(0.7)"/>
+    <use xlink:href="#hex" transform="translate(1424,520) scale(0.85)"/>
+    <use xlink:href="#hex" transform="translate(1620,690) scale(0.55)"/>
+    <use xlink:href="#hex" transform="translate(1500,842) scale(0.4)"/>
+  </g>
+
+  <!-- Coins (cadre d'interface) -->
+  <g opacity="0.9">
+    <use xlink:href="#corner" transform="translate(62,62)"/>
+    <use xlink:href="#corner" transform="translate(1858,62) scale(-1,1)"/>
+    <use xlink:href="#corner" transform="translate(62,1018) scale(1,-1)"/>
+    <use xlink:href="#corner" transform="translate(1858,1018) scale(-1,-1)"/>
+  </g>
+
+  <g font-family="JetBrains Mono, DejaVu Sans Mono, monospace">
+    <!-- En-tête -->
+    <text x="96" y="150" fill="#C3CBD8" font-size="26" letter-spacing="6">MIRAI OS</text>
+    <text x="96" y="184" fill="#22D3EE" font-size="16" letter-spacing="4" opacity="0.85">OPERATING SYSTEM</text>
+    <text x="1824" y="150" fill="#6B7480" font-size="16" letter-spacing="3" text-anchor="end">PHASE 0 · 2026</text>
+    <text x="1824" y="176" fill="#6B7480" font-size="16" letter-spacing="3" text-anchor="end">aarch64 · freebsd 15.1</text>
+
+    <!-- Marque -->
+    <text x="150" y="620" fill="#FF6A00" font-size="232" font-weight="700" letter-spacing="28">MIRAI</text>
+    <rect x="160" y="668" width="1010" height="4" fill="url(#rule)"/>
+    <text x="164" y="726" fill="#E6E9EE" font-size="34" letter-spacing="18">OPERATING  SYSTEM</text>
+    <text x="166" y="782" fill="#22D3EE" font-size="20" letter-spacing="6" opacity="0.9">// WIRED  ·  0x4D49524149</text>
+
+    <!-- Pied -->
+    <text x="96" y="1000" fill="#6B7480" font-size="15" letter-spacing="3">SYSTEM_NOMINAL  ·  INTEGRITY  OK</text>
+    <text x="1824" y="1000" fill="#6B7480" font-size="15" letter-spacing="3" text-anchor="end">NERV-LINK  ·  SECURE</text>
+  </g>
+
+  <!-- Barres techniques -->
+  <g fill="#FF6A00" opacity="0.85">
+    <rect x="96" y="944" width="4" height="26"/>
+    <rect x="106" y="952" width="4" height="18"/>
+    <rect x="116" y="936" width="4" height="34"/>
+    <rect x="126" y="956" width="4" height="14"/>
+    <rect x="136" y="948" width="4" height="22"/>
+    <rect x="146" y="940" width="4" height="30"/>
+    <rect x="156" y="958" width="4" height="12"/>
+    <rect x="166" y="950" width="4" height="20"/>
+  </g>
+
+  <!-- Balayage CRT -->
+  <rect width="1920" height="1080" fill="url(#scan)"/>
+</svg>

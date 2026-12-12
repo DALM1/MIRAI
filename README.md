@@ -94,14 +94,99 @@ dev=infrastructure/virtualization/qemu/mirai-dev.sh
 "$dev" kernel-debug    # compile le noyau MIRAI_DEBUG pour une session de diagnostic
 "$dev" diag            # collecte un instantané de diagnostic noyau
 "$dev" measure         # relève les mesures noyau reproductibles (« avant/après »)
+"$dev" gui             # démarre la session Wayland et ouvre la session VNC
 ```
 
 Le compte `mirai` dispose de `sudo` sans mot de passe pour automatiser cette voie.
+
+## Session graphique (Wayland)
+
+La VM n'expose **ni KMS/DRM** (`/dev/dri`) **ni framebuffer** (`/dev/fb0`) : le noyau ne
+fournit que `vt(4)` adossé à `virtio_gpu`, sans mode-setting. Un compositor Wayland à
+backend DRM est donc impossible sur ce banc. La session est lancée en backend *headless*
+(rendu logiciel **pixman**) et exposée par **wayvnc** :
+
+```sh
+infrastructure/virtualization/qemu/mirai-dev.sh gui   # -> vnc://localhost:5902
+```
+
+Le mot de passe de connexion est consigné dans `vnc-password.txt`, **à la racine du
+dépôt**. La commande `gui` le pousse dans la VM et `session-headless.sh` en dérive la
+configuration d'authentification de wayvnc (auth activée, clients VNC hérités type
+Partage d'écran macOS tolérés). Le fichier n'est **pas** versionné (voir `.gitignore`) ;
+s'il est absent, la session est exposée sans mot de passe.
+
+`mirai-vm.sh` redirige le port de l'hôte `MIRAI_WAYVNC_PORT` (défaut 5902) vers le port
+5900 de la VM ; un tunnel SSH est établi automatiquement en secours. Le lanceur de session
+côté VM est [session-headless.sh](desktop/compositor/session-headless.sh).
 
 Détails : [mirai-vm.sh](infrastructure/virtualization/qemu/mirai-vm.sh),
 [phase0-provision.sh](infrastructure/virtualization/provision/phase0-provision.sh) et
 [diagnostics kernel](documentation/kernel/diagnostics.md).
 Procédure pas à pas complète : [phase0-install.md](documentation/phase0-install.md).
+
+## Shell graphique et identité visuelle
+
+Direction artistique : *Serial Experiments Lain* (le Wired) × *Evangelion / NERV* —
+instrumentation dense mais lisible, alertes explicites. Le thème est centralisé sous
+[`desktop/themes/mirai/`](desktop/themes/mirai/) et référencé par `sway.conf` : barre
+`waybar`, terminal `foot`, lanceur `fuzzel`, notifications `mako`, écran de verrouillage
+`swaylock`, fond animé.
+
+Palette : `void #06070A`, orange **NERV** `#FF6A00`, ambre `#FF9E00`, cyan **Wired**
+`#22D3EE`, alerte `#E2231A`.
+
+Animations et GIFs, **jamais placés dans une zone de lecture ni de saisie** :
+
+- **Fond animé** — `mirai-wallpaper`, un client Wayland natif (GTK3 + gtk-layer-shell, voir
+  [desktop/shell](desktop/shell/)) qui affiche `wallpaper.png` en couche de fond et y anime
+  `wallpaper.gif` ; repli automatique sur `swaybg` s'il n'est pas compilé.
+- **Widgets de barre animés** — `custom/wired`, `custom/eq`, `custom/scan`, `brandpulse`,
+  alimentés par `status.sh anim …`.
+- **Console d'ambiance MAGI** — `magi.sh` (fenêtre `foot`), télémétrie NERV/MAGI animée ;
+  ouvrir avec `Mod4+Maj+m`.
+- **Verrouillage** — `Mod4+Échap` (`swaylock` : anneau NERV visible au repos, cyan en
+  vérification, rouge en échec).
+- **Notifications** — `mako` (bord orange, fond noir translucide), rendues possibles par le
+  bus de session D-Bus créé dans `session-headless.sh` (`dbus-run-session`).
+
+Décisions associées : [ADR-0009](documentation/decisions/DECISIONS.md) (compositor),
+ADR-0011 (fond animé par client natif), ADR-0012 (identité visuelle et animations).
+
+## Gestionnaire de paquets (pacman)
+
+MIRAI embarque **pacman** (port `sysutils/pacman`, libalpm) comme gestionnaire
+de paquets natif. Le parc de binaires reste celui de FreeBSD : `tools/pacman/`
+fait le pont entre le format `.pkg` de `pkg(8)` (manifeste `+MANIFEST`) et le
+format ALPM de pacman (`.pkg.tar.zst` + `.PKGINFO`).
+
+```
+tools/pacman/
+├── pkg2alpm.py      convertit un .pkg FreeBSD en .pkg.tar.zst (avec .PKGINFO)
+├── mirai-repo.sh    télécharge, convertit et publie le dépôt ALPM « mirai »
+├── pacman.conf      configuration de pacman (préfixe /usr/local/pacman)
+└── mirai-pacman.sh  point d'entrée : dépôt à jour, config, puis pacman
+```
+
+`mirai-repo.sh` résout la **clôture de dépendances** (`pkg rquery`) et ne publie
+que les paquets réellement demandés et leurs dépendances : le dépôt est
+reconstruit à neuf à chaque exécution (idempotent). Le dépôt est **local**
+(`file:///usr/local/var/cache/mirai/repo`) et non signé (`SigLevel = Never`).
+
+```sh
+# À exécuter dans la VM, en root.
+tools/pacman/mirai-pacman.sh -Ss <motif>      # recherche
+MIRAI_REPO_PKGS="editors/nano" \
+  tools/pacman/mirai-pacman.sh -S nano        # installation (+ dépendances)
+tools/pacman/mirai-pacman.sh -Q               # paquets suivis par pacman
+tools/pacman/mirai-pacman.sh -R <paquet>      # suppression
+```
+
+pacman installe sous le préfixe `/usr/local/pacman` : il n'empiète donc pas sur
+la base de `pkg(8)`. **Limites** : les paquets restent des binaires FreeBSD
+(seule l'enveloppe est traduite) ; le dépôt n'est pas un miroir complet du
+dépôt FreeBSD (seuls les paquets demandés sont publiés) ; les scripts
+d'installation `pkg` (`+INSTALL`, `+POST_INSTALL`) ne sont pas traduits.
 
 ## Orchestrateur BEAM (Phase 2)
 

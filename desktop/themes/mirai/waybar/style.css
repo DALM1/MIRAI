@@ -1,0 +1,104 @@
+/* MIRAI — style de la barre (waybar) : console d'instrumentation « NERV ».
+   Noir profond, orange d'alerte, cyan du Wired. Angles vifs, typographie
+   monospace espacée, séparateurs fins. */
+
+* {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  letter-spacing: 0.05em;
+}
+
+window#waybar {
+  background: rgba(6, 7, 10, 0.93);
+  color: #E6E9EE;
+  border-bottom: 2px solid #FF6A00;
+}
+
+/* Chaque module sauf la marque est séparé par un trait orange estompé. */
+#custom-kernel, #custom-be, #custom-pool, #custom-mods, #custom-net,
+#custom-wired, #custom-eq, #custom-scan,
+#cpu, #memory, #disk, #clock, #workspaces {
+  padding: 0 11px;
+  border-right: 1px solid rgba(255, 106, 0, 0.28);
+}
+
+/* --- Marque : carré orange plein, texte noir --- */
+#custom-brand {
+  color: #06070A;
+  background: #FF6A00;
+  font-weight: 700;
+  padding: 0 16px;
+  letter-spacing: 0.22em;
+  /* Pulsation lente : le cœur du système bat. */
+  animation: brandpulse 2.6s ease-in-out infinite alternate;
+}
+
+@keyframes brandpulse {
+  from { background: #FF6A00; }
+  to   { background: #C24E00; }
+}
+
+/* --- Espaces de travail : canaux --- */
+#workspaces button {
+  padding: 0 9px;
+  color: #6B7480;
+  background: transparent;
+  box-shadow: none;
+}
+#workspaces button.empty { color: #3A414D; }
+#workspaces button.visible { color: #9AA4B2; }
+#workspaces button.focused,
+#workspaces button.active {
+  color: #06070A;
+  background: #22D3EE;
+  font-weight: 700;
+}
+#workspaces button.urgent {
+  color: #06070A;
+  background: #E2231A;
+}
+#workspaces button:hover { color: #FF6A00; }
+
+/* --- Télémétrie noyau / stockage --- */
+#custom-kernel { color: #22D3EE; }
+#custom-be     { color: #9AA4B2; }
+#custom-mods   { color: #6B7480; }
+#custom-net      { color: #22D3EE; }
+#custom-net.net-down { color: #E2231A; }
+#custom-pool.ok   { color: #FF9E00; }
+#custom-pool.warn { color: #E2231A; }
+
+/* --- Ressources --- */
+#cpu     { color: #FF6A00; }
+#memory  { color: #FF9E00; }
+#disk    { color: #9AA4B2; }
+#clock   { color: #FF6A00; font-weight: 700; }
+
+/* --- Animations --- */
+#custom-eq    { color: #FF6A00; letter-spacing: 0; }
+#custom-wired { color: #22D3EE; letter-spacing: 0; }
+#custom-scan  { color: #FF9E00; }
+
+/* --- Alarmes --- */
+@keyframes alarm {
+  from { background: transparent; }
+  to   { background: rgba(226, 35, 26, 0.9); color: #06070A; }
+}
+#cpu.critical,
+#memory.critical {
+  color: #E2231A;
+  animation: alarm 1s linear infinite alternate;
+}
+
+/* --- Mode (resize, etc.) --- */
+#mode {
+  color: #06070A;
+  background: #FF6A00;
+  padding: 0 14px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}

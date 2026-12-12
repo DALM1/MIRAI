@@ -26,6 +26,7 @@
 #   MIRAI_RELEASE    15.1-RELEASE       MIRAI_CPUS       6
 #   MIRAI_DISK_SIZE  80G                MIRAI_GIC        2
 #   MIRAI_VNC        0  (-> 5900)       MIRAI_SSH_PORT   2222
+#   MIRAI_WAYVNC_PORT 5902 (session Wayland -> VM 5900)
 #   MIRAI_SSH_KEY_DIR ~/.mirai/ssh      MIRAI_HOSTNAME   mirai-dev
 #   MIRAI_COMPONENTS base src           MIRAI_ADMIN      mirai
 #   MIRAI_ROOT_PASSWORD (aléatoire)     MIRAI_INSTALL_WAIT 2400
@@ -46,6 +47,10 @@ GIC="${MIRAI_GIC:-2}"
 VNC_DISPLAY="${MIRAI_VNC:-0}"
 SSH_PORT="${MIRAI_SSH_PORT:-2222}"
 VNC_PORT=$((5900 + VNC_DISPLAY))
+# Session graphique Wayland : le compositor headless expose la session via
+# wayvnc (port 5900 dans la VM), redirigé ici vers l'hôte. La console série/vt
+# de QEMU reste sur VNC_PORT ; 5900 est réservé par le partage d'écran macOS.
+WAYVNC_PORT="${MIRAI_WAYVNC_PORT:-5902}"
 
 ARCH="aarch64"
 MACH="arm64"
@@ -117,7 +122,7 @@ run_qemu() {
 		-device usb-kbd \
 		-device usb-tablet \
 		-device virtio-rng-pci \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
+		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22,hostfwd=tcp::${WAYVNC_PORT}-:5900" \
 		-device "virtio-net-pci,netdev=net0" \
 		-vnc ":$VNC_DISPLAY" \
 		"$@"

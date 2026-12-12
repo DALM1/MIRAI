@@ -1,0 +1,106 @@
+// MIRAI — barre d'état (waybar), thème « Wired / NERV ».
+// La télémétrie est fournie par status.sh (sortie JSON). Style : waybar/style.css.
+{
+  "layer": "top",
+  "position": "top",
+  "height": 30,
+  "spacing": 0,
+
+  "modules-left": ["custom/brand", "sway/workspaces", "sway/mode"],
+  "modules-center": ["custom/wired", "custom/kernel", "custom/be", "custom/pool", "custom/mods"],
+  "modules-right": ["custom/eq", "cpu", "memory", "disk", "custom/net", "custom/scan", "clock"],
+
+  "custom/brand": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh brand",
+    "interval": "once",
+    "return-type": "json",
+    "tooltip": true
+  },
+  "custom/kernel": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh kernel",
+    "interval": 5,
+    "return-type": "json"
+  },
+  "custom/be": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh be",
+    "interval": 30,
+    "return-type": "json"
+  },
+  "custom/pool": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh pool",
+    "interval": 30,
+    "return-type": "json"
+  },
+  "custom/mods": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh mods",
+    "interval": 60,
+    "return-type": "json"
+  },
+
+  "sway/workspaces": {
+    "format": "{name}",
+    "all-outputs": true,
+    "persistent-workspaces": {
+      "*": 6
+    }
+  },
+  "sway/mode": {
+    "format": "  {}  "
+  },
+
+  "cpu": {
+    "interval": 2,
+    "format": "CPU {usage}%",
+    "tooltip-format": "charge : {load}"
+  },
+  "memory": {
+    "interval": 3,
+    "format": "MEM {percentage}%",
+    "tooltip-format": "{used:0.1f}G / {total:0.1f}G"
+  },
+  "disk": {
+    "interval": 30,
+    "path": "/",
+    "format": "ZFS {percentage_used}%",
+    "tooltip-format": "{used} utilisés sur {total}"
+  },
+  "custom/net": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh net",
+    "interval": 5,
+    "return-type": "json",
+    "tooltip": true
+  },
+
+  // --- Animations -----------------------------------------------------------
+  // Scripts permanents : chaque ligne imprimée rafraîchit le module (d'où
+  // l'absence d'« interval »). Ils s'arrêtent d'eux-mêmes si la barre disparaît.
+  "custom/wired": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh anim wired",
+    "return-type": "json",
+    "tooltip": true
+  },
+  "custom/eq": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh anim eq",
+    "return-type": "json",
+    "tooltip": true
+  },
+  "custom/scan": {
+    "format": "{}",
+    "exec": "sh /usr/local/etc/mirai/theme/status.sh anim scan",
+    "return-type": "json",
+    "tooltip": true
+  },
+  "clock": {
+    "interval": 1,
+    "format": "{:%Y-%m-%d  %H:%M:%S}",
+    "tooltip-format": "{:%A %d %B %Y}"
+  }
+}

@@ -177,11 +177,20 @@ actif ; mode dégradé sûr si la confiance n'est pas rétablissable.
 ## 7. Environnement graphique (Phase 4)
 
 - Protocole : **Wayland**.
-- Compositor : **à sélectionner après vérification** sur 15.1. Candidats retenus :
-  **Sway**, **Wayfire**, labwc, river, dwl. **Hikari est abandonné** — retiré des
+- Compositor : **Sway** retenu (ADR-0009). Alternatives : **Wayfire** (candidat pour
+  l'identité Wired/NERV), labwc, river, dwl. **Hikari est abandonné** — retiré des
   candidats. Hyprland est bêta sur FreeBSD : non retenu par défaut.
+- Banc de dev : le noyau n'expose **ni KMS/DRM ni framebuffer** interrogeable → session
+  **headless** (rendu logiciel **pixman**) exposée par **wayvnc** (ADR-0009). Le poste de
+  production utilisera un vrai chemin KMS/DRM.
 - Shell et applications : **Qt 6 / QML**, intégrés au compositor (pas de session
   séparée) pour garder la main sur le rendu et les transitions.
+- Shell du banc de dev : composants Wayland natifs et thème centralisé sous
+  `desktop/themes/mirai/` — barre `waybar`, terminal `foot`, lanceur `fuzzel`, notifications
+  `mako`, verrou `swaylock`, fond animé `mirai-wallpaper` (ADR-0012). Les animations/GIFs
+  sont confinés hors des zones de lecture et de saisie.
+- Fond animé : client Wayland **maison** `mirai-wallpaper` (GTK3 + gtk-layer-shell), le banc
+  n'exposant pas de GL/EGL (ADR-0011) ; repli `swaybg`.
 - Limites connues à documenter : pas de HDR sur les compositors FreeBSD actuels ;
   partage d'écran WebRTC dépendant de PipeWire + `xdg-desktop-portal` ;
   `XWayland` pour les applications X11 historiques.
@@ -230,8 +239,8 @@ La Phase 0 est close : le socle est reproductible et restaurable en une commande
 
 ## 11. Questions ouvertes
 
-1. Compositor Wayland de départ : Sway (maturité maximale) ou Wayfire (base d'effets
-   prête pour l'identité Wired/NERV) ?
+1. ~~Compositor Wayland de départ : Sway ou Wayfire ?~~ **Tranché (ADR-0009 : Sway)** ;
+   Wayfire reste candidat pour l'identité Wired/NERV.
 2. Polarité des rôles : MIRAI comme produit grand public ou comme plateforme de
    recherche d'abord ? Cela change les priorités de la Phase 5.
 3. Périmètre exact de ce qui est remonté en amont vs maintenu dans le fork.

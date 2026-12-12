@@ -24,6 +24,9 @@ deps/
 *.beam
 erl_crash.dump
 
+# Secrets locaux (jamais committés — voir mirai-dev.sh gui)
+vnc-password.txt
+
 # Outils / éditeurs
 .DS_Store
 *.swp

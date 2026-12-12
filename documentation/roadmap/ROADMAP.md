@@ -181,12 +181,19 @@ supprime pas une persistance hors du composant restauré.
 
 **Objectif.** Environnement original, léger, utilisable.
 
-- [ ] Installer et tester une session Wayland sur FreeBSD 15.1
-- [ ] Vérifier pilotes graphiques et accélération matérielle
-- [ ] Sélectionner et tester un compositor (**Sway / Wayfire** ; Hikari abandonné)
+- [x] Installer et tester une session Wayland sur FreeBSD 15.1 *(fait : session Sway
+  headless + wayvnc, `desktop/compositor/session-headless.sh`, `mirai-dev.sh gui`)*
+- [x] Vérifier pilotes graphiques et accélération matérielle *(fait : aucun KMS/DRM —
+  `/dev/dri` et `/dev/fb0` absents ; `vt(4)` + `virtio_gpu` sans mode-setting → rendu
+  logiciel **pixman**)*
+- [x] Sélectionner et tester un compositor (**Sway / Wayfire** ; Hikari abandonné)
+  *(fait : **Sway** 1.12 testé en backend headless)*
 - [ ] Première application Qt/QML
-- [ ] Définir les composants du shell
-- [ ] Créer thème et système de design
+- [x] Définir les composants du shell *(fait : barre `waybar`, terminal `foot`, lanceur
+  `fuzzel`, notifications `mako`, verrou `swaylock`, fond animé `mirai-wallpaper` ;
+  `desktop/themes/mirai/` — ADR-0012)*
+- [x] Créer thème et système de design *(fait : palette Wired/NERV, animations/GIFs
+  confinés hors des zones de lecture ; `desktop/themes/mirai/` — ADR-0011, ADR-0012)*
 - [ ] Mesurer performances et consommation mémoire
 - [ ] Mode de secours si le shell graphique échoue
 

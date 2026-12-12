@@ -230,10 +230,138 @@ Capsicum sont rattachées à l'implémentation du premier service natif, qui res
 
 ---
 
+## ADR-0009 — Compositor Wayland : Sway (et affichage headless sur le banc de dev)
+
+- **Date** : 12 décembre 2026
+- **Statut** : accepté
+
+**Contexte.** La Phase 4 doit fournir un environnement Wayland. Le banc de développement
+(aarch64 sous QEMU/HVF) n'expose **ni KMS/DRM** (`/dev/dri` absent) **ni framebuffer**
+(`/dev/fb0` absent) : le noyau ne fournit que `vt(4)` adossé à `virtio_gpu`, sans
+mode-setting, et l'arbre 15.1 ne contient pas de pilote DRM pour virtio-gpu. Un compositor
+Wayland à backend DRM y est donc irréalisable.
+
+**Décision.** Retenir **Sway** comme compositor de départ (maturité, empreinte réduite,
+base wlroots). Sur le banc de développement, faire tourner la session en backend
+**headless** avec rendu logiciel **pixman**, exposée en VNC par **wayvnc** (port hôte
+`MIRAI_WAYVNC_PORT`, défaut 5902 → port 5900 de la VM). Le socle est
+`desktop/compositor/session-headless.sh`, piloté par `mirai-dev.sh gui`.
+
+**Justification.** Sway est stable sur FreeBSD 15.1 et wlroots fournit un backend headless
+sans périphérique graphique : c'est la seule voie praticable sans KMS/DRM. Wayfire, plus
+lourd et orienté effets, est écarté pour le socle initial (il reste candidat pour
+l'identité Wired/NERV). Le chemin headless + VNC découple le développement du poste
+graphique final.
+
+**Conséquences.** Le rendu est **logiciel** (aucune accélération GPU) : les mesures de
+performance devront être refaites sur cible matérielle à backend DRM. Le poste de
+production (utilisateur non privilégié, KMS/DRM réel) reste à construire ; cet ADR ne fige
+que le compositor et le mode de développement.
+
+---
+
+## ADR-0010 — Gestionnaire de paquets : pacman (ALPM) via un pont depuis pkg(8)
+
+- **Date** : 12 décembre 2026
+- **Statut** : accepté
+
+**Contexte.** Le poste doit disposer d'un gestionnaire de paquets natif. Le parc binaire de
+la base reste celui de FreeBSD, distribué en paquets `.pkg` (manifeste `+MANIFEST`, dépôt
+`FreeBSD-ports`) et administré par `pkg(8)`. Le choix retenu se porte sur **pacman**
+(libalpm). Faire cohabiter deux gestionnaires sur la même arborescence `/usr/local` serait
+une source de conflits.
+
+**Décision.** **pacman** (port `sysutils/pacman`, libalpm) devient le gestionnaire de
+paquets de MIRAI, adossé à un **pont de format** :
+
+- `pkg2alpm.py` traduit un `.pkg` FreeBSD en `.pkg.tar.zst` ALPM (arborescence + `.PKGINFO`) ;
+- `mirai-repo.sh` télécharge la **clôture de dépendances** (`pkg fetch -d`, résolue par
+  `pkg rquery '%dn'`), traduit les paquets de la clôture et publie la base du dépôt local
+  **`[mirai]`** (`repo-add`) ;
+- `mirai-pacman.sh` est le point d'entrée : régénère le dépôt, installe `pacman.conf`,
+  recharge la base (`-Sy`) puis délègue à `pacman` ;
+- pacman **installe sous un préfixe dédié** (`RootDir = /usr/local/pacman`) : base, cache
+  et journal ne croisent pas ceux de `pkg(8)`.
+
+**Justification.** Le parc FreeBSD est réutilisé tel quel — aucune recompilation, la
+compatibilité est maximale. Le dépôt local est **reconstruit à neuf** à chaque exécution
+(idempotent) et ne publie que les paquets réellement demandés et leurs dépendances. Le
+préfixe séparé rend la cohabitation avec `pkg(8)` non destructive. Les signatures sont
+désactivées (`SigLevel = Never`) : le dépôt est local et non signé.
+
+**Conséquences.** Les binaires restent des binaires **FreeBSD** : seule l'enveloppe est
+traduite — ce n'est **pas** un miroir du dépôt Arch. Les scripts `pkg` (`+INSTALL`,
+`+POST_INSTALL`) ne sont pas traduits (le post-install n'est pas rejoué). Le dépôt n'est ni
+complet ni signé : signature et miroir partiel sont différés. Usage : `README.md`, section
+« Gestionnaire de paquets (pacman) ».
+
+---
+
+## ADR-0011 — Fond d'écran animé par client Wayland natif (absence de GL/EGL)
+
+- **Date** : 12 décembre 2026
+- **Statut** : accepté
+
+**Contexte.** L'identité visuelle exige un **fond d'écran animé**. Les outils usuels
+(`swww`, `mpvpaper`, `swaybg` animé) reposent sur GL/EGL ou des protocoles absents ici. Or
+le banc n'expose **aucune accélération GL/EGL** effective : rendu **logiciel** (`pixman`),
+sans KMS/DRM (ADR-0009). `swww` et `mpvpaper` sont donc inutilisables.
+
+**Décision.** Écrire un **client Wayland natif** maison, `desktop/shell/mirai-wallpaper.c`
+(C, **GTK3 + gtk-layer-shell**), qui affiche `wallpaper.png` en **couche de fond**
+(layer-shell `background`) et **anime** `wallpaper.gif`. Il est compilé **dans la VM** par
+`desktop/shell/build.sh` (pour la cible, pas pour l'hôte). En l'absence du binaire, la
+session retombe sur `swaybg` (fond statique).
+
+**Justification.** `gtk-layer-shell` fonctionne sous `pixman` **sans** GL/EGL : c'est la
+seule voie qui satisfasse l'animation demandée sur ce banc. Un composant maison reste
+maîtrisé (thème, cadence) et évite une dépendance graphique lourde. Le repli sur `swaybg`
+garantit qu'une absence de binaire ne bloque pas la session.
+
+**Conséquences.** Deux dépendances de plus dans la VM (`gtk3`, `gtk-layer-shell`) et un
+composant à maintenir. Sur un poste de production à KMS/DRM réel, un fond animé accéléré
+(`swww`/`mpvpaper`) redeviendra préférable ; ce client reste valide en repli.
+
+---
+
+## ADR-0012 — Identité visuelle du shell et animations (Wired × NERV)
+
+- **Date** : 12 décembre 2026
+- **Statut** : accepté
+
+**Contexte.** L'interface doit être « la plus futuriste possible tout en restant
+parfaitement utilisable ». Il faut donc une **direction artistique** — *Serial Experiments
+Lain* (le Wired) × *Evangelion / NERV* (instrumentation, alertes lisibles) — et des
+**animations/GIFs**, sans que les effets nuisent à la lisibilité ou à l'interaction.
+
+**Décision.** Une identité visuelle centralisée sous `desktop/themes/mirai/`, avec :
+
+- **Palette** : `void #06070A`, **orange NERV** `#FF6A00`, **ambre** `#FF9E00`, **cyan
+  Wired** `#22D3EE`, **alerte** `#E2231A`, `fg #E6E9EE`, `dim #4B5563`.
+- **Animations/GIFs confinés** à des zones **non bloquantes** : widgets **waybar** animés
+  (`custom/wired`, `custom/eq`, `custom/scan`, `brandpulse`, alimentés par `status.sh
+  anim`), fond animé (ADR-0011), et une **console d'ambiance MAGI** dédiée (`magi.sh`,
+  fenêtre `foot`) qui n'occupe aucune place utile du bureau.
+- **Alertes lisibles** (principe NERV) : notifications `mako` et écran de verrouillage
+  `swaylock` reprennent la palette (anneau orange, cyan en vérification, rouge en échec).
+- **Style centralisé et rejouable** : un seul répertoire de thème, référencé par
+  `sway.conf` (barre, fond, notifications, verrou, raccourcis).
+
+**Justification.** « Futuriste tout en restant utilisable » se traduit par une règle simple :
+**l'animation ne prend jamais le focus ni une zone de lecture**. Elle vit dans la barre, le
+fond et une fenêtre d'ambiance explicitement ouverte ; le reste (terminal, lanceur) reste
+sobre et lisible. La centralisation du thème garantit cohérence et reprise.
+
+**Conséquences.** Le thème dépend de `waybar`, `foot`, `fuzzel`, `mako`, `swaylock` et du
+fond animé (GTK3 + gtk-layer-shell). Toute évolution de la palette se fait en un point. La
+direction artistique est une **couche de style et d'ambiance** au-dessus des composants
+(Sway reste le compositor) ; le rendu étant logiciel sur le banc, la cadence des animations
+est volontairement modérée.
+
+---
+
 ## Différés (à traiter dans une phase ultérieure)
 
-- **ADR à venir — Compositor Wayland.** Candidats : Sway, Wayfire, labwc, river, dwl.
-  **Hikari est abandonné** et retiré des candidats. Hyprland est en qualité bêta sur
-  FreeBSD, donc non retenu par défaut.
+- ~~**ADR à venir — Compositor Wayland.**~~ **Clos par l'ADR-0009 : Sway retenu.**
 - **ADR à venir — Comportement en cas de non-respect du budget mémoire** (cible VM 8-12 Go).
 - **ADR à venir — Politique de divulgation des vulnérabilités** (phase 7).

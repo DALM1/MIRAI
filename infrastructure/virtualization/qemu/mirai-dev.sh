@@ -16,6 +16,7 @@
 #   mirai-dev.sh kernel-debug      compile le noyau MIRAI_DEBUG dans la VM
 #   mirai-dev.sh diag              collecte un instantané de diagnostic kernel
 #   mirai-dev.sh measure [label]   relève les mesures noyau reproductibles
+#   mirai-dev.sh gui               démarre la session Wayland et ouvre la session VNC
 #
 # Deux routines portent un nom emprunté à la culture populaire :
 #   * « faraday »  — le transfert : pousse le dépôt de l'hôte vers la VM.
@@ -27,6 +28,7 @@
 #   MIRAI_ADMIN       mirai                MIRAI_DEV_USER   mirai
 #   MIRAI_DEV_DIR     /home/<admin>/mirai  MIRAI_REPO       racine du dépôt hôte
 #   MIRAI_KERNCONF    MIRAI                MIRAI_DEBUGCONF  MIRAI_DEBUG
+#   MIRAI_WAYVNC_PORT 5902 (session Wayland -> VM 5900)
 
 set -eu
 
@@ -38,6 +40,7 @@ IMAGE_DIR="$VM_DIR/$ARCH/$RELEASE"
 KEY_DIR="${MIRAI_SSH_KEY_DIR:-$HOME/.mirai/ssh}"
 KEY="$KEY_DIR/id_ed25519"
 SSH_PORT="${MIRAI_SSH_PORT:-2222}"
+WAYVNC_PORT="${MIRAI_WAYVNC_PORT:-5902}"
 
 ADMIN="${MIRAI_ADMIN:-mirai}"
 DEV_USER="${MIRAI_DEV_USER:-$ADMIN}"
@@ -204,8 +207,81 @@ cmd_measure() {
 		root@localhost "sh '$DEV_DIR/tools/kernel-measure.sh' '$label'"
 }
 
+# « gui » — session graphique Wayland (headless + wayvnc) --------------------
+# Pousse le mot de passe VNC (vnc-password.txt à la racine du dépôt) dans la VM,
+# démarre la session dans la VM (idempotent), puis l'expose à l'hôte : via la
+# redirection de port QEMU si la VM a été démarrée avec le forward
+# (MIRAI_WAYVNC_PORT), sinon via un tunnel SSH de secours. Ouvre enfin le client
+# d'écran local sur vnc://localhost:$WAYVNC_PORT.
+cmd_gui() {
+	require_key
+	require_vm
+	session="$REPO/desktop/compositor/session-headless.sh"
+	[ -f "$session" ] || err "lanceur de session introuvable : $session"
+
+	pw_file="$REPO/vnc-password.txt"
+	if [ -f "$pw_file" ]; then
+		log "installation du mot de passe VNC dans la VM"
+		ssh -i "$KEY" -p "$SSH_PORT" \
+			-o BatchMode=yes -o StrictHostKeyChecking=no \
+			-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+			root@localhost 'install -d -m 700 /usr/local/etc/mirai && cat > /usr/local/etc/mirai/vnc-password && chmod 600 /usr/local/etc/mirai/vnc-password' <"$pw_file"
+	else
+		log "aucun fichier $pw_file — la session sera exposée SANS mot de passe"
+	fi
+
+	theme_dir="$REPO/desktop/themes/mirai"
+	if [ -d "$theme_dir" ]; then
+		log "installation du thème MIRAI dans la VM (/usr/local/etc/mirai/theme)"
+		tar -C "$theme_dir" -cf - . | ssh -i "$KEY" -p "$SSH_PORT" \
+			-o BatchMode=yes -o StrictHostKeyChecking=no \
+			-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+			root@localhost 'rm -rf /usr/local/etc/mirai/theme && mkdir -p /usr/local/etc/mirai/theme && tar -C /usr/local/etc/mirai/theme -xf -'
+	fi
+
+	# Composants du shell Wayland : poussés puis compilés pour la cible (le
+	# binaire est aarch64/FreeBSD, il se compile donc dans la VM, pas sur l'hôte).
+	shell_dir="$REPO/desktop/shell"
+	if [ -d "$shell_dir" ] && [ -f "$shell_dir/build.sh" ]; then
+		log "compilation des composants du shell (mirai-wallpaper)"
+		tar -C "$shell_dir" -cf - . | ssh -i "$KEY" -p "$SSH_PORT" \
+			-o BatchMode=yes -o StrictHostKeyChecking=no \
+			-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+			root@localhost 'rm -rf /usr/local/etc/mirai/shell && mkdir -p /usr/local/etc/mirai/shell && tar -C /usr/local/etc/mirai/shell -xf - && sh /usr/local/etc/mirai/shell/build.sh' | sed 's/^/    /'
+	fi
+
+	log "démarrage de la session Wayland dans la VM"
+	ssh -i "$KEY" -p "$SSH_PORT" \
+		-o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		root@localhost 'sh -s restart' <"$session" | sed 's/^/    /'
+
+	if nc -z 127.0.0.1 "$WAYVNC_PORT" 2>/dev/null; then
+		log "session déjà exposée sur localhost:$WAYVNC_PORT"
+	else
+		log "ouverture d'un tunnel SSH localhost:$WAYVNC_PORT -> VM:5900"
+		ssh -f -N -i "$KEY" -p "$SSH_PORT" \
+			-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+			-o LogLevel=ERROR -o ExitOnForwardFailure=yes \
+			-L "$WAYVNC_PORT:localhost:5900" "$DEV_USER@localhost"
+	fi
+
+	if [ -f "$pw_file" ]; then
+		pw="$(sed -n 's/^[[:space:]]*password=//p' "$pw_file" | head -1)"
+		log "mot de passe VNC : $pw   (fichier : $pw_file)"
+	fi
+
+	url="vnc://localhost:$WAYVNC_PORT"
+	if command -v open >/dev/null 2>&1; then
+		log "ouverture de la session : $url"
+		open "$url" 2>/dev/null || printf 'ouvrir un client VNC : %s\n' "$url"
+	else
+		printf 'ouvrir un client VNC : %s\n' "$url"
+	fi
+}
+
 usage() {
-	sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
@@ -218,6 +294,7 @@ kernel) shift; cmd_kernel "$@" ;;
 kernel-debug) shift; cmd_kernel_debug "$@" ;;
 diag) shift; cmd_diag "$@" ;;
 measure) shift; cmd_measure "$@" ;;
+gui) shift; cmd_gui "$@" ;;
 "" | -h | --help | help) usage ;;
 *) err "commande inconnue : $1 (voir --help)" ;;
 esac
