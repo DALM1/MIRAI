@@ -251,6 +251,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 46 | 2026-12-12 | Schéma de partitionnement hérité « disklabel BSD » non utilisé par la cible (`GEOM_PART_BSD`) | 9 007 128 o | 9 004 936 o | −2 192 o (−0,024 %) | propre, schéma GPT intact (`gpart show`), symboles `g_part_bsd` hors du lien |
 | 47 | 2026-12-12 | Chargeur de firmware noyau `firmware(9)` orphelin, aucun pilote compilé ne le sollicite (`device firmware`) | 9 004 936 o | 8 998 736 o | −6 200 o (−0,069 %) | propre, symboles `firmware_*` hors du lien, aucun `device` consommateur compilé |
 | 48 | 2026-12-12 | Schéma de partitionnement MBR (DOS) orphelin, plus aucun support amovible sur la cible (`GEOM_PART_MBR`) | 8 998 736 o | 8 996 696 o | −2 040 o (−0,023 %) | propre, GPT intact (`gpart show`), symboles `g_part_mbr` hors du lien |
+| 49 | 2026-12-12 | Cadre de pseudo-systèmes de fichiers orphelin depuis le retrait de `PROCFS` (`PSEUDOFS`) | 8 996 696 o | 8 988 504 o | −8 192 o (−0,091 %) | propre, `devfs`/ZFS/MSDOSFS intacts, `pseudofsmodule` hors du lien |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -523,7 +524,8 @@ par `libprocstat`. Sans `PROCFS`, les fichiers `fs/procfs/*.c` (`optional procfs
 plus compilés (vérifié : aucun objet `fs/procfs/` dans `$OBJDIR`, `config -x` sans
 `PROCFS`). Effet : −2 104 o (−0,02 %) — gain faible car `procfs` est un petit système de
 fichiers (l'essentiel de son empreinte n'apparaît qu'avec l'info de debug). `PSEUDOFS`
-est **conservé** (socle du montage pseudo-fs, requis par `devfs`/`fdescfs`). Boot propre
+est **conservé** à ce stade (socle du montage pseudo-fs) ; il sera retiré à la passe 49.
+Boot propre
 (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, pool ZFS monté). NE SONT PAS
 touchés : ZFS, `devfs`, `MSDOSFS`, ni le mécanisme de récupération. Le boot environment
 `avant-soustraction-procfs` et le `GENERIC` packagé (PROCFS inclus) permettent le retour
@@ -991,6 +993,32 @@ NE SONT PAS touchés : `GEOM_PART_GPT` (le découpage réel de la cible), `GEOM_
 `/dev/gpt/*`), ZFS, la pile bloc (`GEOM`) de base, la récupération via `md`/`loop`, ni le
 chargeur. Le boot environment `avant-soustraction-mbr` et le `GENERIC` packagé permettent
 le retour arrière.
+
+### Passe 49 — cadre de pseudo-systèmes de fichiers orphelin (`PSEUDOFS`)
+
+Passe 49 : retrait de **`options PSEUDOFS`** (héritée de `std.arm64:39`,
+`# Pseudo-filesystem framework`, déclaration `conf/options:273` → `opt_dontuse.h`), qui
+compile `fs/pseudofs/*.c` (`optional pseudofs`, `conf/files:3664-3667`) — le **cadre de
+pseudo-systèmes de fichiers** (`pfs_mount`, `pfs_vncache`, `pfs_vnops`), brique commune aux
+pseudo-fs en lecture seule qui projettent un arbre de fichiers virtuel.
+
+La passe 26 avait retiré `PROCFS` en **conservant** `PSEUDOFS`, en le justifiant comme
+« socle du montage pseudo-fs, requis par `devfs`/`fdescfs` ». Ce point était **inexact** :
+après vérification, ni `devfs` ni `fdescfs` ne dépendent de `pseudofs` (`grep` sur
+`fs/devfs/` et `fs/fdescfs/` : aucune occurrence de `pseudofs`/`pfs_`). Les seuls fichiers
+qui incluent `fs/pseudofs/pseudofs.h` ou référencent des symboles `pfs_*` sont
+`fs/procfs/*.c` (`optional procfs`, **retiré** passe 26) et `compat/linprocfs`,
+`compat/linsysfs`, `compat/lindebugfs` (`optional linprocfs`/`linsysfs`/`lindebugfs`,
+**non compilés** : `COMPAT_LINUXKPI` retiré passe 40). Le noyau lié ne contenait donc plus
+aucun **consommateur compilé** : le cadre était **orphelin**.
+
+Effet mesuré : **−8 192 o (−0,091 %)** (`text` −20 209 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, `vtnet0` conserve son adresse IPv4,
+11 points de montage ZFS + `devfs`, 54 `options`, `pseudofsmodule` hors du noyau lié,
+`ps`/`zpool status`/`ls /dev` nominaux). NE SONT PAS touchés : ZFS, `devfs` (racine `/dev`),
+`MSDOSFS` (`/boot/efi`), `tmpfs`, la pile `VFS` de base, ni le mécanisme de récupération. Le
+boot environment `avant-soustraction-pseudofs` et le `GENERIC` packagé permettent le retour
+arrière.
 
 ### Éléments examinés mais non retenus
 

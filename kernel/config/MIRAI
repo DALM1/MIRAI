@@ -702,9 +702,9 @@ nooptions	MAC
 # ZFS, `devfs` et le FAT EFI) et les outils de la base n'en dépendent plus :
 # `ps`/`top`/`fstat` passent par `kvm(3)`/`sysctl`, `procstat` par `libprocstat`.
 # Sans `PROCFS`, les fichiers `fs/procfs/*.c` (`optional procfs`) ne sont plus
-# compilés. `PSEUDOFS` est **conservé** (socle du montage pseudo-fs, également
-# requis par `fdescfs`/`devfs`). NE SONT PAS touchés : ZFS, `devfs`, `MSDOSFS`,
-# ni le mécanisme de récupération. Repli :
+# compilés. `PSEUDOFS` est conservé à ce stade (socle du montage pseudo-fs) : voir
+# la passe 49 pour son retrait ultérieur. NE SONT PAS touchés : ZFS, `devfs`,
+# `MSDOSFS`, ni le mécanisme de récupération. Repli :
 # `bectl activate avant-soustraction-procfs`.
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
@@ -1260,3 +1260,29 @@ nodevice	firmware
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	GEOM_PART_MBR
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 49 — 2026-12-12 : cadre de pseudo-systèmes de fichiers
+# (PSEUDOFS) orphelin depuis le retrait de PROCFS (nooptions PSEUDOFS)
+# ---------------------------------------------------------------------------
+# `options PSEUDOFS` (héritée de `std.arm64:39`, `# Pseudo-filesystem framework`,
+# déclaration `conf/options:273` → `opt_dontuse.h`) compile `fs/pseudofs/*.c`
+# (`optional pseudofs`, `conf/files:3664-3667`) : le **cadre de pseudo-systèmes
+# de fichiers** (`pfs_mount`, `pfs_vncache`, `pfs_vnops`), utilisé par les
+# pseudo-fs en lecture seule qui projettent un arbre de fichiers virtuel.
+# La passe 26 avait retiré `PROCFS` en **conservant** `PSEUDOFS` ; l'examen
+# montre que cette conservation reposait sur une justification inexacte (voir
+# note corrigée à la passe 26). Vérifié (`releng/15.1`) : les seuls fichiers qui
+# incluent `fs/pseudofs/pseudofs.h` ou référencent `pfs_*` sont `fs/procfs/*.c`
+# (`optional procfs`, **retiré** passe 26) et `compat/linprocfs`,
+# `compat/linsysfs`, `compat/lindebugfs` (`optional linprocfs`/`linsysfs`/
+# `lindebugfs`, **non compilés** : `COMPAT_LINUXKPI` retiré passe 40). Ni `devfs`
+# ni `fdescfs` ne dépendent de `pseudofs` (`grep` sur `fs/devfs/` et
+# `fs/fdescfs/` : aucun `pseudofs`/`pfs_`). Le noyau lié ne contient plus aucun
+# **consommateur compilé** : le cadre est **orphelin**.
+# NE SONT PAS touchés : ZFS, `devfs` (racine `/dev`), `MSDOSFS` (`/boot/efi`),
+# `tmpfs`, la pile `VFS` de base, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-pseudofs`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	PSEUDOFS
