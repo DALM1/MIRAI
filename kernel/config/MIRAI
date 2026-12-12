@@ -1396,3 +1396,33 @@ nooptions	FFS
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	FDT
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 54 — 2026-12-12 : frameworks de plateforme embarquée
+# `clk`/`phy`/`regulator` devenus orphelins depuis le retrait de FDT
+# (nodevice clk, phy, regulator)
+# ---------------------------------------------------------------------------
+# `device clk`/`phy`/`regulator` (hérités de `sys/arm64/conf/std.dev:64/65/68`)
+# compilent les frameworks de plateforme embarquée : horloges (`dev/clk/*`,
+# `optional clk`, `conf/files:1342-…`), PHY (`dev/phy/*`, `optional phy`,
+# `conf/files:2658-2662`) et régulateurs (`dev/regulator/*`, `optional
+# regulator`, `conf/files:2867-…`).
+# Ces trois frameworks avaient été **écartés** à la passe 30 : leur retrait
+# cassait alors le **lien**, car des pilotes **FDT** compilés les référençaient
+# (`generic_xhci_fdt.c` → `phy_get`/`phynode_*` ; pilotes FDT → `clk_*`,
+# `regulator_*`). La **passe 53** (retrait de l'option `FDT`) a fait disparaître
+# tous ces consommateurs (`optional … fdt`) : vérifié après coup, plus aucun
+# fichier **compilé** ne référence `clk_*`/`clknode_*`, `phy_get`/`phynode_*` ni
+# `regulator_*`/`regnode_*` — en particulier aucun pilote **ACPI** (`dev/acpica`,
+# `dev/acpi_support`, `pci_host_generic_acpi.c`, `generic_xhci.c`, `virtio/*`).
+# Les trois frameworks sont donc devenus **orphelins**.
+# `device gpio` n'est PAS retiré : l'ACPI en dépend directement
+# (`dev/gpio/acpi_gpiobus.c`, `dev/gpio/gpioaei.c`, `optional acpi gpio`).
+# NE SONT PAS touchés : `gpio` (ACPI), `uart`/`pl011` (console), `acpi`, `pci`,
+# GICv3, `virtio*`/`vtnet`, ZFS, la pile réseau ni le mécanisme de récupération.
+# Repli : `bectl activate avant-soustraction-clk-phy-regulator`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	clk
+nodevice	phy
+nodevice	regulator

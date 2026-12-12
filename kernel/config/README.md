@@ -256,6 +256,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 51 | 2026-12-12 | Système de fichiers en mémoire non monté par la cible (`TMPFS`) | 8 606 976 o | 8 523 872 o | −83 104 o (−0,966 %) | propre, aucun `tmpfs` monté, ZFS/`devfs`/`MSDOSFS` intacts, symboles `tmpfs` hors du lien |
 | 52 | 2026-12-12 | Système de fichiers UFS/FFS non monté par la cible (`FFS`, `SOFTUPDATES`) | 8 523 872 o | 8 151 936 o | −371 936 o (−4,363 %) | propre, ZFS `ONLINE`, `/boot/efi` monté, symboles `ffs_`/`ufs_` résiduels limités à `GEOM_LABEL` (23), 52 → 50 `options` |
 | 53 | 2026-12-12 | Framework Flattened Device Tree inutilisé, cible amorcée en ACPI (`FDT`) | 8 151 936 o | 7 916 392 o | −235 544 o (−2,889 %) | propre, précédent amont `LINT-ACPI`, `acpi0`/GICv3/PL011/PCI + virtio intacts, symboles `fdt`/`ofw` 592 → 56, `FDT` hors de la config effective |
+| 54 | 2026-12-12 | Frameworks de plateforme embarquée devenus orphelins après la passe 53 (`clk`, `phy`, `regulator`) | 7 916 392 o | 7 824 696 o | −91 696 o (−1,158 %) | propre, débloqué par la passe 53 (plus de consommateur FDT), `gpio` conservé (ACPI), `clk`/`phy`/`regulator` hors de la config effective, 0 symbole résiduel, 37 → 34 `device` |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1127,6 +1128,36 @@ montage ZFS + `devfs`, `/boot/efi` monté, `vtnet0` IPv4 `10.0.2.15` intacte, 37
 ZFS, la pile réseau ni le mécanisme de récupération. Le boot environment
 `avant-soustraction-fdt` et le `GENERIC` packagé permettent le retour arrière.
 
+### Passe 54 — frameworks de plateforme embarquée devenus orphelins (`clk`, `phy`, `regulator`)
+
+Passe 54 : retrait de **`nodevice clk`**, **`nodevice phy`** et **`nodevice regulator`**,
+déclarés par `sys/arm64/conf/std.dev:64/65/68` (hérités via `include GENERIC`). Ce sont
+les frameworks de plateforme embarquée — horloges (`dev/clk`), PHY (`dev/phy`) et
+régulateurs de tension (`dev/regulator`) — utilisés par les pilotes **FDT** d'énumération
+par arbre de périphériques.
+
+Ces trois `device` avaient été **écartés à la passe 30** : leur retrait cassait alors le
+lien du noyau, car des pilotes **compilés** les référençaient (principalement
+`generic_xhci_fdt.c` pour `phy_get`/`phynode_*`, et des pilotes FDT pour `clk_*`/
+`regulator_*`). La **passe 53** (retrait de `options FDT`) a supprimé **tous** ces
+consommateurs FDT : ils sont donc devenus des **orphelins propres**.
+
+Vérification avant retrait : plus aucun fichier effectivement compilé ne référence
+`clk_*`/`clknode_*`, `phy_get`/`phynode_*` ni `regulator_*`/`regnode_*` — en particulier
+aucun consommateur ACPI (`dev/acpica`, `dev/acpi_support`, `pci_host_generic_acpi.c`,
+`generic_xhci.c`, `virtio/*`). **`gpio` N'EST PAS retiré** : la cible ACPI l'utilise via
+`dev/gpio/acpi_gpiobus.c` et `dev/gpio/gpioaei.c` (`optional acpi gpio`, cf. « Éléments
+examinés mais non retenus »).
+
+Effet mesuré : **−91 696 o (−1,158 %)**, `clk`/`phy`/`regulator` absents de la config
+effective et **0 symbole résiduel** (`clk_get`/`clknode_`/`phynode_`/`regnode_`), nombre
+de `device` **37 → 34**. Boot propre (`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `acpi0`
++ GICv3 attachés, `zpool` `ONLINE`, 11 points de montage ZFS + `devfs`, `/boot/efi`
+monté, `vtnet0` IPv4 `10.0.2.15` intacte, 33 `options`). NE SONT PAS touchés : `acpi`,
+`pci`, GICv3, `uart`/`pl011`, `virtio*`/`vtnet`, `gpio`, ZFS, la pile réseau ni le
+mécanisme de récupération. Le boot environment `avant-soustraction-clk-phy-regulator` et
+le `GENERIC` packagé permettent le retour arrière.
+
 ### Éléments examinés mais non retenus
 
 Certaines familles repérées comme candidates ont été **écartées** après vérification des
@@ -1160,14 +1191,15 @@ casserait soit le lien, soit une fonction nécessaire — elles **restent** donc
   (`-Werror` → *implicit function declaration*). Un retrait propre exigerait de sortir
   `#include <sys/uio.h>` de son `#ifdef` — **patch de la source amont** que le projet
   évite (principe 2) ; l'option reste donc dans `MIRAI`.
-- **`clk`, `phy`, `regulator`, `gpio`** (frameworks de plateforme embarquée : horloges,
-  PHY, régulateurs, GPIO) — examinés en 2026-12-11 (cf. passe 30) : bien qu'aucun ne
-  s'attache au boot de la cible ACPI/PCI, leur retrait casse le **lien du noyau** — des
-  pilotes **compilés** les référencent : `generic_xhci_fdt.c` appelle `phy_get`/
-  `phynode_*`, et des pilotes FDT/ACPI appellent `clk_*`, `regulator_*`, `gpio_pin_*`.
-  Le framework `fdt` étant `standard` sur arm64, ces quatre `device` ne sont pas
-  retirables par KCONF sans patch amont : ils restent. (Seul `iicbus`/`iic`, sans
-  consommateur compilé, a pu être retiré — c'est la passe 30.)
+- **`gpio`** (framework GPIO, `dev/gpio`) — examiné en 2026-12-11 (cf. passe 30) puis
+  ré-examiné en 2026-12-12 : contrairement à `clk`/`phy`/`regulator` (retirés en
+  **passe 54** une fois la passe 53 — `FDT` — passée, cf. supra), `gpio` **reste** dans
+  `MIRAI` : la cible ACPI l'utilise réellement via `dev/gpio/acpi_gpiobus.c` et
+  `dev/gpio/gpioaei.c` (`optional acpi gpio`), compilés avec `acpi`. Le retrait casserait
+  le lien. (`clk`/`phy`/`regulator` étaient écartés en passe 30 parce que `fdt` étant
+  `standard` alors, des pilotes FDT compilés — `generic_xhci_fdt.c` pour `phy_get`/
+  `phynode_*`, pilotes FDT pour `clk_*`/`regulator_*` — cassaient le lien ; la passe 53
+  ayant supprimé tous ces consommateurs, leur retrait est devenu propre.)
 - **`cpufreq`** (cadre de fréquence CPU) — examiné en 2026-12-12 (passe 45) : la cible
   ACPI/PCI n'attache aucun gouverneur (`cpufreq_dt` est pourtant compilé, `MK_FDT.arm64
   = yes`, mais reste inerte sans arbre FDT), mais le retrait casse le lien : trois
