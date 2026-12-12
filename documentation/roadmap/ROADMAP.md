@@ -54,7 +54,7 @@ personnalisée sans toucher prématurément aux mécanismes critiques.
 - [x] Préparer les outils de diagnostic et de debugging dans le dépôt (`MIRAI_DEBUG`, `diag`, crash dumps)
 - [x] Harnais de mesure reproductible du noyau (`measure`, `tools/kernel-measure.sh`)
 - [x] Valider en boot réel les outils de diagnostic et de debugging (DDB, KDB, dtrace)
-- [ ] Étudier les modules loadables
+- [x] Étudier les modules loadables *(fait : `documentation/kernel/modules.md`)*
 - [ ] Étudier scheduler, gestion mémoire, réseau
 - [ ] Documenter chaque écart à `GENERIC` avec impact mesuré
 
@@ -115,6 +115,13 @@ plateforme embarquée devenus orphelins après ce retrait (`clk`/`phy`/`regulato
 noyau est passé de 18 590 360 à 7 815 232 o (−10 775 128 o, −57,9 %).
 La suite retire, mesurés, les éléments inutiles à la cible (voir `kernel/config/README.md`,
 « Passes soustractives »).
+
+L'étude des modules loadables (non destructive) est faite : le noyau reste à 7 815 232 o
+(31 `device`, 33 `options`), mais `/boot/kernel.MIRAI/` embarque encore 663 `.ko`
+(≈ 39 Mo) dont seuls ≈ 3,9 Mo sont chargés au boot. Convertir un `device` statique en
+module ne réduit pas l'empreinte livrée ; le gisement réel (≈ 35 Mo, « mini-root ») est
+l'ensemble de modules non filtré, à traiter par liste minimale au build/image
+(`documentation/kernel/modules.md`).
 
 **Livrable.** Un kernel identifiable, compilable, démarrant de façon reproductible.
 
