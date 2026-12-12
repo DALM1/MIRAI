@@ -1313,3 +1313,27 @@ nooptions	PSEUDOFS
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	INET6
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 51 — 2026-12-12 : système de fichiers en mémoire (TMPFS)
+# non utilisé par la cible (nooptions TMPFS)
+# ---------------------------------------------------------------------------
+# `options TMPFS` (héritée de `std.arm64:40`, `# Efficient memory filesystem`,
+# déclaration `conf/options:276` → `opt_dontuse.h`) compile `fs/tmpfs/*.c`
+# (`optional tmpfs`, `conf/files:3685-3688`) : le **système de fichiers en
+# mémoire** (`tmpfs`), montable via `mount -t tmpfs`. Vérifié (boot réel,
+# `releng/15.1`) : **aucun `tmpfs` n'est monté** (`mount -t tmpfs` : vide) et
+# `/etc/fstab` ne le mentionne pas (racine ZFS, `/boot/efi` msdosfs, swap). Les
+# seules mentions de `tmpfs` hors de `fs/tmpfs/` sont des **commentaires**
+# (`kern/vfs_vnops.c`, `kern/uipc_shm.c`, `kern/kern_shutdown.c`,
+# `kern/vfs_subr.c`, `kern/vfs_cache.c`, `vm/vm_object.c`, `vm/vm_mmap.c`,
+# `vm/vm_meter.c`) ; aucun fichier compilé n'inclut `fs/tmpfs/tmpfs.h` ni
+# n'appelle un symbole `tmpfs` (l'unique déclaration externe,
+# `swaptmpfspagerops` dans `vm/vm_pager.h`, n'est ni définie ni référencée). Le
+# cadre est **orphelin**.
+# NE SONT PAS touchés : ZFS (racine), `devfs` (racine `/dev`), `MSDOSFS`
+# (`/boot/efi`), `md`/`mdctl` (mécanisme de récupération), ni le VFS de base.
+# Repli : `bectl activate avant-soustraction-tmpfs`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	TMPFS

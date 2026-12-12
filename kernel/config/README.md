@@ -253,6 +253,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 48 | 2026-12-12 | Schéma de partitionnement MBR (DOS) orphelin, plus aucun support amovible sur la cible (`GEOM_PART_MBR`) | 8 998 736 o | 8 996 696 o | −2 040 o (−0,023 %) | propre, GPT intact (`gpart show`), symboles `g_part_mbr` hors du lien |
 | 49 | 2026-12-12 | Cadre de pseudo-systèmes de fichiers orphelin depuis le retrait de `PROCFS` (`PSEUDOFS`) | 8 996 696 o | 8 988 504 o | −8 192 o (−0,091 %) | propre, `devfs`/ZFS/MSDOSFS intacts, `pseudofsmodule` hors du lien |
 | 50 | 2026-12-12 | Pile IPv6 retirée, cible IPv4 seule (`INET6`) | 8 988 504 o | 8 606 976 o | −381 528 o (−4,245 %) | propre, IPv4 `vtnet0` intacte, symboles `ip6_`/`in6_`/`nd6_` hors du lien, plus aucune adresse IPv6 |
+| 51 | 2026-12-12 | Système de fichiers en mémoire non monté par la cible (`TMPFS`) | 8 606 976 o | 8 523 872 o | −83 104 o (−0,966 %) | propre, aucun `tmpfs` monté, ZFS/`devfs`/`MSDOSFS` intacts, symboles `tmpfs` hors du lien |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1044,6 +1045,29 @@ aucune adresse IPv6). NE SONT PAS touchés : la pile **IPv4** (`INET`), `vtnet0`
 virtio-net, le routage IPv4, ZFS, `sshd`/`ntpd` (écoute IPv4) ni le mécanisme de
 récupération. Le boot environment `avant-soustraction-inet6` et le `GENERIC` packagé
 permettent le retour arrière.
+
+### Passe 51 — système de fichiers en mémoire non utilisé (`TMPFS`)
+
+Passe 51 : retrait de **`options TMPFS`** (héritée de `std.arm64:40`,
+`# Efficient memory filesystem`, déclaration `conf/options:276` → `opt_dontuse.h`), qui
+compile `fs/tmpfs/*.c` (`optional tmpfs`, `conf/files:3685-3688`) — le **système de
+fichiers en mémoire** (`tmpfs`), montable via `mount -t tmpfs`.
+
+Vérifié avant retrait : **aucun `tmpfs` n'est monté** (`mount -t tmpfs` : vide) et
+`/etc/fstab` ne le mentionne pas (racine ZFS, `/boot/efi` msdosfs, swap). Les seules
+mentions de `tmpfs` hors de `fs/tmpfs/` sont des **commentaires** (`kern/vfs_vnops.c`,
+`kern/uipc_shm.c`, `kern/kern_shutdown.c`, `kern/vfs_subr.c`, `kern/vfs_cache.c`,
+`vm/vm_object.c`, `vm/vm_mmap.c`, `vm/vm_meter.c`) ; aucun fichier compilé n'inclut
+`fs/tmpfs/tmpfs.h` ni n'appelle un symbole `tmpfs` (l'unique déclaration externe,
+`swaptmpfspagerops` dans `vm/vm_pager.h`, n'est ni définie ni référencée). Le cadre était
+**orphelin**.
+
+Effet mesuré : **−83 104 o (−0,966 %)** (`text` −44 889 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, 11 points de montage ZFS + `devfs`, 52
+`options`, 0 symbole `tmpfs`). NE SONT PAS touchés : ZFS (racine), `devfs` (racine `/dev`),
+`MSDOSFS` (`/boot/efi`), `md`/`mdctl` (mécanisme de récupération), ni le VFS de base. Le
+boot environment `avant-soustraction-tmpfs` et le `GENERIC` packagé permettent le retour
+arrière.
 
 ### Éléments examinés mais non retenus
 
