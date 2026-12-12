@@ -16,6 +16,7 @@
 #   mirai-dev.sh kernel-debug      compile le noyau MIRAI_DEBUG dans la VM
 #   mirai-dev.sh diag              collecte un instantané de diagnostic kernel
 #   mirai-dev.sh measure [label]   relève les mesures noyau reproductibles
+#   mirai-dev.sh session-measure [label] relève les mesures de la session graphique
 #   mirai-dev.sh gui               démarre la session Wayland et ouvre la session VNC
 #   mirai-dev.sh i18n              installe le support multilingue (polices + méthode de saisie)
 #   mirai-dev.sh dash              compile et installe la console de télémétrie Qt/QML
@@ -221,6 +222,18 @@ cmd_measure() {
 		root@localhost "sh '$DEV_DIR/tools/kernel-measure.sh' '$label'"
 }
 
+# Reproducible graphical-session measurements (memory footprint, CPU cost).
+cmd_session_measure() {
+	require_key
+	require_vm
+	label="${1:-reference}"
+	log "relevé de mesures de la session graphique ($label)"
+	ssh -i "$KEY" -p "$SSH_PORT" \
+		-o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		root@localhost "sh '$DEV_DIR/tools/session-measure.sh' '$label'"
+}
+
 # "i18n" — multilingual support (fonts + input method) in the VM -------------
 # Pushes desktop/i18n/ into the VM and applies it as root: Noto CJK fonts,
 # fcitx5 (anthy + pinyin engines) and the fontconfig stack. Idempotent.
@@ -344,7 +357,7 @@ cmd_gui() {
 }
 
 usage() {
-	sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
@@ -357,6 +370,7 @@ kernel) shift; cmd_kernel "$@" ;;
 kernel-debug) shift; cmd_kernel_debug "$@" ;;
 diag) shift; cmd_diag "$@" ;;
 measure) shift; cmd_measure "$@" ;;
+session-measure) shift; cmd_session_measure "$@" ;;
 gui) shift; cmd_gui "$@" ;;
 i18n) shift; cmd_i18n "$@" ;;
 dash) shift; cmd_dash "$@" ;;

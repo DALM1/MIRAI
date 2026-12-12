@@ -196,7 +196,11 @@ supprime pas une persistance hors du composant restauré.
   `desktop/themes/mirai/` — ADR-0012)*
 - [x] Créer thème et système de design *(fait : palette Wired/NERV, animations/GIFs
   confinés hors des zones de lecture ; `desktop/themes/mirai/` — ADR-0011, ADR-0012)*
-- [ ] Mesurer performances et consommation mémoire
+- [x] Mesurer performances et consommation mémoire *(fait : harnais
+  `tools/session-measure.sh` + `mirai-dev.sh session-measure` — empreinte RSS/VSZ et
+  coût CPU par processus de la session (sway, waybar, fcitx5, wayvnc, mako,
+  `mirai-wallpaper`, `mirai-dash`) et mémoire système ; relevé de référence dans
+  [`README.md`](../../README.md))*
 - [ ] Mode de secours si le shell graphique échoue
 
 Espaces : **WIRED**, **NERV**, **DEVELOPMENT**, **RECOVERY**.

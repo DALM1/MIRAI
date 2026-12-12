@@ -94,6 +94,7 @@ dev=infrastructure/virtualization/qemu/mirai-dev.sh
 "$dev" kernel-debug    # compile le noyau MIRAI_DEBUG pour une session de diagnostic
 "$dev" diag            # collecte un instantané de diagnostic noyau
 "$dev" measure         # relève les mesures noyau reproductibles (« avant/après »)
+"$dev" session-measure # relève les mesures de la session graphique
 "$dev" gui             # démarre la session Wayland et ouvre la session VNC
 ```
 
@@ -124,6 +125,30 @@ Détails : [mirai-vm.sh](infrastructure/virtualization/qemu/mirai-vm.sh),
 [phase0-provision.sh](infrastructure/virtualization/provision/phase0-provision.sh) et
 [diagnostics kernel](documentation/kernel/diagnostics.md).
 Procédure pas à pas complète : [phase0-install.md](documentation/phase0-install.md).
+
+### Mesures de la session
+
+L'empreinte mémoire et le coût CPU du bureau se suivent avec `mirai-dev.sh session-measure`
+([`tools/session-measure.sh`](tools/session-measure.sh), relevé dans la VM), dans le même esprit
+que le [`kernel-measure.sh`](tools/kernel-measure.sh) du noyau : un relevé reproductible, à
+comparer d'une itération à l'autre. Relevé de référence — VM aarch64 (6 vCPU, 8 Gio), session
+complète au repos (rendu logiciel pixman) :
+
+| Processus | RSS | VSZ | %CPU |
+| --- | --- | --- | --- |
+| `sway` (compositor) | 39,2 Mio | 64,2 Mio | 4,5 |
+| `waybar` (barre d'état) | 40,5 Mio | 158,8 Mio | 2,0 |
+| `mirai-wallpaper` (fond animé) | 52,8 Mio | 110,4 Mio | 17,4 |
+| `wayvnc` (exposition VNC) | 34,8 Mio | 138,8 Mio | 0,0 |
+| `fcitx5` (méthode de saisie) | 64,7 Mio | 145,9 Mio | 0,0 |
+| `mako` (notifications) | 10,1 Mio | 29,1 Mio | 0,0 |
+| `mirai-dash` (console Qt/QML) | 201,5 Mio | 489,6 Mio | 1,1 |
+| **Total session** | **443,7 Mio** | | |
+
+Soit ≈ **5,4 %** de la mémoire physique. Deux postes dominent : `mirai-dash` en mémoire (pile
+Qt6 + interpréteur QML) et `mirai-wallpaper` en CPU (animation GIF en rendu **logiciel**). Le
+`%CPU` est un instantané (moyenne lissée lue dans `ps`), à comparer entre relevés, pas une
+mesure de charge absolue.
 
 ## Shell graphique et identité visuelle
 
