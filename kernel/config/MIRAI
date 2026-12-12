@@ -1286,3 +1286,30 @@ nooptions	GEOM_PART_MBR
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	PSEUDOFS
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 50 — 2026-12-12 : pile IPv6 (INET6) retirée, cible IPv4
+# seule (nooptions INET6)
+# ---------------------------------------------------------------------------
+# `options INET6` (héritée de `std.arm64:13`, `# IPv6 communications protocols`,
+# déclaration `conf/options:444` → `opt_inet6.h`) compile la **pile IPv6** : les
+# 29 fichiers `optional inet6` de `conf/files` (`netinet6/*.c` —
+# `ip6_input`/`ip6_output`/`nd6*`/`icmp6`/`in6*`/`mld6`/`raw_ip6`…), plus les
+# sections `#ifdef INET6` du cœur `INET` partagé (`netinet/udp_usrreq.c`,
+# `tcp_subr.c`, `in_pcb.c`, `ip_input.c`…). Contrairement aux passes
+# précédentes, ce n'est **pas un orphelin** : c'est un **sous-système
+# fonctionnel** que la cible n'exploite pas. Vérifié (boot réel, `releng/15.1`) :
+# le noyau MIRAI ne porte **aucune adresse IPv6 hors boucle locale** — les seules
+# sont `::1` et `fe80::1%lo0` sur `lo0` ; `vtnet0` est **IPv4 seule**
+# (`10.0.2.15/24`, passerelle NAT QEMU `10.0.2.2`), seule pile dont dépendent
+# SSH, NTP et la résolution. La cible est **IPv4 seule**.
+# Le retrait rend `socket(AF_INET6)` indisponible ; `AF_INET` (SSH de gestion,
+# réseau NAT, ZFS sans transport réseau) est inchangé. Aucune option compilée ne
+# tire IPv6 : `IPSEC`/`SCTP`/`CARP`/`TCP_OFFLOAD`/`FLOWTABLE`/`RSS` sont absents
+# de `config -x`.
+# NE SONT PAS touchés : la pile **IPv4** (`INET`), `vtnet0` et le bloc
+# virtio-net, le routage IPv4, ZFS, `sshd`/`ntpd` (écoute IPv4) ni le mécanisme
+# de récupération. Repli : `bectl activate avant-soustraction-inet6`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	INET6

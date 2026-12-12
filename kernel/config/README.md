@@ -252,6 +252,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 47 | 2026-12-12 | Chargeur de firmware noyau `firmware(9)` orphelin, aucun pilote compilé ne le sollicite (`device firmware`) | 9 004 936 o | 8 998 736 o | −6 200 o (−0,069 %) | propre, symboles `firmware_*` hors du lien, aucun `device` consommateur compilé |
 | 48 | 2026-12-12 | Schéma de partitionnement MBR (DOS) orphelin, plus aucun support amovible sur la cible (`GEOM_PART_MBR`) | 8 998 736 o | 8 996 696 o | −2 040 o (−0,023 %) | propre, GPT intact (`gpart show`), symboles `g_part_mbr` hors du lien |
 | 49 | 2026-12-12 | Cadre de pseudo-systèmes de fichiers orphelin depuis le retrait de `PROCFS` (`PSEUDOFS`) | 8 996 696 o | 8 988 504 o | −8 192 o (−0,091 %) | propre, `devfs`/ZFS/MSDOSFS intacts, `pseudofsmodule` hors du lien |
+| 50 | 2026-12-12 | Pile IPv6 retirée, cible IPv4 seule (`INET6`) | 8 988 504 o | 8 606 976 o | −381 528 o (−4,245 %) | propre, IPv4 `vtnet0` intacte, symboles `ip6_`/`in6_`/`nd6_` hors du lien, plus aucune adresse IPv6 |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1019,6 +1020,30 @@ Effet mesuré : **−8 192 o (−0,091 %)** (`text` −20 209 o). Boot propre (`
 `MSDOSFS` (`/boot/efi`), `tmpfs`, la pile `VFS` de base, ni le mécanisme de récupération. Le
 boot environment `avant-soustraction-pseudofs` et le `GENERIC` packagé permettent le retour
 arrière.
+
+### Passe 50 — pile IPv6 retirée, cible IPv4 seule (`INET6`)
+
+Passe 50 : retrait de **`options INET6`** (héritée de `std.arm64:13`,
+`# IPv6 communications protocols`, déclaration `conf/options:444` → `opt_inet6.h`), qui
+compile la **pile IPv6** : les 29 fichiers `optional inet6` de `conf/files`
+(`netinet6/*.c` — `ip6_input`/`ip6_output`/`nd6*`/`icmp6`/`in6*`/`mld6`/`raw_ip6`…), plus
+les sections `#ifdef INET6` du cœur `INET` partagé (`netinet/udp_usrreq.c`, `tcp_subr.c`,
+`in_pcb.c`, `ip_input.c`…).
+
+Contrairement aux passes précédentes, ce n'est **pas un orphelin** mais un **sous-système
+fonctionnel** que la cible n'exploite pas. Vérifié avant retrait : le noyau MIRAI ne porte
+**aucune adresse IPv6 hors boucle locale** — les seules sont `::1` et `fe80::1%lo0` sur
+`lo0` ; `vtnet0` est **IPv4 seule** (`10.0.2.15/24`, passerelle NAT QEMU `10.0.2.2`), seule
+pile dont dépendent SSH, NTP et la résolution. Aucune option compilée ne tire IPv6
+(`IPSEC`/`SCTP`/`CARP`/`TCP_OFFLOAD`/`FLOWTABLE`/`RSS` sont absents de `config -x`).
+
+Effet mesuré : **−381 528 o (−4,245 %)** (`text` −317 305 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, `vtnet0` conserve son adresse IPv4,
+11 points de montage ZFS + `devfs`, 53 `options`, 0 symbole `ip6_`/`in6_`/`nd6_`, plus
+aucune adresse IPv6). NE SONT PAS touchés : la pile **IPv4** (`INET`), `vtnet0` et le bloc
+virtio-net, le routage IPv4, ZFS, `sshd`/`ntpd` (écoute IPv4) ni le mécanisme de
+récupération. Le boot environment `avant-soustraction-inet6` et le `GENERIC` packagé
+permettent le retour arrière.
 
 ### Éléments examinés mais non retenus
 
