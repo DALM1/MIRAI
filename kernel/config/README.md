@@ -258,6 +258,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 53 | 2026-12-12 | Framework Flattened Device Tree inutilisé, cible amorcée en ACPI (`FDT`) | 8 151 936 o | 7 916 392 o | −235 544 o (−2,889 %) | propre, précédent amont `LINT-ACPI`, `acpi0`/GICv3/PL011/PCI + virtio intacts, symboles `fdt`/`ofw` 592 → 56, `FDT` hors de la config effective |
 | 54 | 2026-12-12 | Frameworks de plateforme embarquée devenus orphelins après la passe 53 (`clk`, `phy`, `regulator`) | 7 916 392 o | 7 824 696 o | −91 696 o (−1,158 %) | propre, débloqué par la passe 53 (plus de consommateur FDT), `gpio` conservé (ACPI), `clk`/`phy`/`regulator` hors de la config effective, 0 symbole résiduel, 37 → 34 `device` |
 | 55 | 2026-12-12 | Périphériques de plateforme virt déclarés mais non exercés par la cible (`acpi_ged`, `armv8crypto`) | 7 824 696 o | 7 816 512 o | −8 184 o (−0,105 %) | propre, aucune interruption GED émise (reboot via PSCI), `crypto` conservé (ZFS), 0 symbole résiduel, `armv8_crc32c` provient de `libkern` (indépendant), 34 → 32 `device` |
+| 56 | 2026-12-12 | Pilote SMBIOS non consommé par la cible (`smbios`) | 7 816 512 o | 7 815 232 o | −1 280 o (−0,016 %) | propre, seuls appelants (`ipmi_*`, `athk`) absents de `MIRAI`, boot/ZFS/réseau intacts, `efirtc` (source d'heure) conservé, 32 → 31 `device` |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1190,6 +1191,28 @@ effective et **0 symbole résiduel**, nombre de `device` **34 → 32**. Boot pro
 récupération. Le boot environment `avant-soustraction-plateforme-virt` et le `GENERIC`
 packagé permettent le retour arrière.
 
+### Passe 56 — pilote SMBIOS non consommé par la cible (`smbios`)
+
+Passe 56 : retrait de **`nodevice smbios`**, déclaré `standard` par
+`sys/arm64/conf/std.arm64:108` et compilé depuis `dev/smbios/smbios.c`. Ce pilote lit les
+tables SMBIOS/DMI fournies par le firmware et les publie (`kenv smbios.*`,
+`dev.smbios.*`).
+
+C'est un **orphelin** : aucun fichier **compilé** de la cible ne consomme ses symboles.
+Ses seuls appelants en amont sont `dev/ipmi/*` (`ipmi_smbios.c`, `ipmi_pci.c`…) — IPMI
+n'est pas dans `MIRAI` — et `contrib/dev/athk/*` (pilotes sans-fil ath10k/ath11k), eux
+aussi retirés (famille sans-fil), donc absents. Ni le boot, ni ZFS, ni le réseau
+n'utilisent SMBIOS.
+
+Effet mesuré : **−1 280 o (−0,016 %)**, `smbios` absent de la config effective et de
+`dmesg`, nombre de `device` **32 → 31**. Boot propre (`uname -i` → `MIRAI`, 0 erreur au
+`dmesg`, `acpi0` + GICv3 attachés, `zpool` `ONLINE`, 11 points de montage ZFS + `devfs`,
+`/boot/efi` monté, `vtnet0` IPv4 `10.0.2.15` intacte, 33 `options`, `efirtc0` — source
+d'heure — toujours attaché). NE SONT PAS touchés : `acpi`, `pci`, GICv3, `gpio`,
+`pl011`/`uart`, `vt`, `virtio*`/`vtnet`, `efirtc`, ZFS, la pile réseau ni le mécanisme de
+récupération. Le boot environment `avant-soustraction-smbios` et le `GENERIC` packagé
+permettent le retour arrière.
+
 ### Éléments examinés mais non retenus
 
 Certaines familles repérées comme candidates ont été **écartées** après vérification des
@@ -1265,6 +1288,17 @@ casserait soit le lien, soit une fonction nécessaire — elles **restent** donc
   **requis par le client DHCP**. La cible obtient son adresse par DHCP sur `vtnet0`
   (`10.0.2.15`), le retrait casserait donc la configuration réseau au démarrage : il
   reste.
+- **`efirtc`** (horloge temps réel EFI, `dev/efidev/efirtc.c`) — examiné en 2026-12-12
+  (passe 56) : feuille **au niveau du lien** (aucun autre fichier compilé ne le
+  référence), mais il s'enregistre comme **source d'heure** (`efirtc0: registered as a
+  time-of-day clock`). Sans lui, le noyau n'aurait plus d'horloge murale au démarrage
+  (heure fausse jusqu'à synchronisation NTP), ce qui affecterait journaux et certificats.
+  Conservé (principe 5 : ne pas casser un mécanisme nécessaire).
+- **`CC_CUBIC`** (algorithme de contrôle de congestion TCP CUBIC, `std.arm64:14`) —
+  examiné en 2026-12-12 (passe 56) : feuille au niveau du lien, mais son retrait
+  **changerait le comportement par défaut** de la pile réseau (repli sur newreno, la cible
+  étant joignable en TCP) : ce n'est pas un élément *inutilisé*, mais un algorithme en
+  service. Conservé.
 - **`NVME_USE_NVD`** et **`SCSI_DELAY`** (options vestigiales) — examinées en 2026-12-12
   (passe 45) : leurs seuls consommateurs compilés ont déjà été retirés —
   `dev/nvme/nvme_sysctl.c` (NVMe retiré en passe 8 ; `NVME_USE_NVD` → `opt_nvme.h`) et

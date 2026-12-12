@@ -1454,3 +1454,22 @@ nodevice	regulator
 # « Mesures de référence » de kernel/config/README.md.
 nodevice	acpi_ged
 nodevice	armv8crypto
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 56 — 2026-12-12 : pilote SMBIOS non consommé
+# (nodevice smbios)
+# ---------------------------------------------------------------------------
+# `device smbios` (hérité de `sys/arm64/conf/std.arm64:108`, `standard`) compile
+# `dev/smbios/smbios.c` : il lit les tables SMBIOS/DMI fournies par le firmware
+# et les publie (`kenv smbios.*`, `dev.smbios.*`). Aucun fichier **compilé** de
+# la cible ne consomme ses symboles : ses seuls appelants en amont sont
+# `dev/ipmi/*` (`ipmi_smbios.c`…) et `contrib/dev/athk/*`, tous deux **absents**
+# de `MIRAI` (IPMI et les pilotes sans-fil athk ont été retirés). Le pilote est
+# donc un **orphelin** : ni le boot, ni ZFS, ni le réseau ne l'utilisent.
+# NE SONT PAS touchés : `acpi`, `pci`, GICv3, `gpio`, `pl011`/`uart`, `vt`,
+# `virtio*`/`vtnet`, `efirtc` (source d'heure), ZFS, la pile réseau ni le
+# mécanisme de récupération.
+# Repli : `bectl activate avant-soustraction-smbios`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	smbios
