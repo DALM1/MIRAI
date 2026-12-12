@@ -1201,3 +1201,32 @@ nodevice	armv8_rng
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	GEOM_PART_BSD
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 47 — 2026-12-12 : chargeur de firmware noyau (firmware(9))
+# orphelin, aucun pilote compilé ne le sollicite (nodevice firmware)
+# ---------------------------------------------------------------------------
+# `device firmware` (héritée de `std.dev:63`, `# firmware assist module`)
+# compile `kern/subr_firmware.c` (`optional firmware`, `conf/files:3942`), qui
+# fournit l'API `firmware(9)` `firmware_register`/`firmware_get`/`firmware_put` :
+# un chargeur qui copie dans le noyau une image enregistrée par un module
+# (`firmware_register`) ou préchargée par le loader (`FIRMWARE_PRELOAD`).
+# Vérifié (`releng/15.1`) : **aucun fichier compilé** n'appelle ces symboles.
+# Les appelants recensés dans `sys/` appartiennent tous à des pilotes déjà
+# retirés des passes précédentes : NIC filaires/wifi (`ath`, `bwi`/`bwn`,
+# `cxgb`/`cxgbe`, `ice`, `ipw`, `iwi`/`iwm`/`iwn`/`iwx`, `malo`, `mlx5`, `mwl`,
+# `mxge`, `oce`, `ral`/`rtwn`, `wpi`, `otus`, `usb/wlan/*`), HBA (`isp`,
+# `ispfw`, `ocs_fc`), accélérateurs (`qat`, `qat_c2xxx`, `liquidio`) et pilotes
+# de SoC (`tegra_xhci`, `bcm2835`, `imx6_sdma`) ; le seul consommateur
+# générique, `compat/linuxkpi/common/src/linux_firmware.c`, appartenait à
+# `COMPAT_LINUXKPI` (retiré passe 40). Le `config -x` du noyau MIRAI ne
+# contient plus aucun `device` porteur (`isp=0`, `iwm=0`, `mlx5=0`, `qat=0`…).
+# Bloc virtio (`vtrnd0`, `vtblk0`, `vtnet0`) et `armv8crypto` n'y font pas appel
+# non plus : l'API `firmware(9)` est **orpheline** sur cette cible.
+# NE SONT PAS touchés : le chargement d'images par le loader
+# (`kern/link_elf.c`, `MODULE_PNP_INFO`), les pilotes présents, ZFS, la pile
+# bloc, ni le mécanisme de récupération. Repli :
+# `bectl activate avant-soustraction-firmware`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	firmware

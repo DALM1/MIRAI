@@ -61,7 +61,7 @@ personnalisée sans toucher prématurément aux mécanismes critiques.
 Le socle est en place : sources `releng/15.1` dans `/usr/src`, `KERNCONF MIRAI` compilé
 et démarré de façon reproductible, outils de diagnostic préparés et validés en boot réel
 (`MIRAI_DEBUG`, `DDB`, DTrace, `diag`, crash dumps) et harnais de mesure (`measure`). Quarante-
-six passes soustractives sont faites, boots propres — instrumentation (`USB_DEBUG`,
+sept passes soustractives sont faites, boots propres — instrumentation (`USB_DEBUG`,
 `HID_DEBUG`), pilotes isolés (`em`, `axa`), 19 pilotes réseau filaire non-virtio
 (−1 733 240 o), le support des plateformes SoC (97 pilotes `device` + 19 `options SOC_*`,
 −1 914 192 o), les contrôleurs de bus absents (SATA, SD/MMC, MII, USB legacy, netmap,
@@ -99,9 +99,10 @@ inutilisé (`ROUTE_MPATH`/`FIB_ALGO` ; −17 800 o), la décompression XZ orphel
 (`device xz` ; −6 984 o), l'extension temps-réel POSIX P1003.1B orpheline
 (`_KPOSIX_PRIORITY_SCHEDULING` ; −1 216 o), la pseudo-interface réseau 802.1Q
 (`device vlan` ; −68 272 o), le générateur aléatoire matériel Armv8.5 RNDR non exposé
-par la cible (`device armv8_rng` ; −888 o) et le schéma de partitionnement hérité
-disklabel BSD (`GEOM_PART_BSD` ; −2 192 o) ; le
-noyau est passé de 18 590 360 à 9 004 936 o (−9 585 424 o, −51,6 %).
+par la cible (`device armv8_rng` ; −888 o), le schéma de partitionnement hérité
+disklabel BSD (`GEOM_PART_BSD` ; −2 192 o) et le chargeur de firmware noyau
+`firmware(9)` orphelin (`device firmware` ; −6 200 o) ; le
+noyau est passé de 18 590 360 à 8 998 736 o (−9 591 624 o, −51,6 %).
 La suite retire, mesurés, les éléments inutiles à la cible (voir `kernel/config/README.md`,
 « Passes soustractives »).
 

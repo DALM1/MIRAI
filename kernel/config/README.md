@@ -249,6 +249,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 44 | 2026-12-12 | Pseudo-interface réseau 802.1Q absente de la cible (`device vlan`) | 9 076 288 o | 9 008 016 o | −68 272 o (−0,752 %) | propre, événements `vlan_config`/`vlan_unconfig` jamais déclenchés ; `vtnet0` intact |
 | 45 | 2026-12-12 | Générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible (`device armv8_rng`) | 9 008 016 o | 9 007 128 o | −888 o (−0,010 %) | propre, pilote absent du lien (`random_armv8_rndr`/`rndr_mod`), aléa intact (`vtrnd0` + `trng_smccc`) |
 | 46 | 2026-12-12 | Schéma de partitionnement hérité « disklabel BSD » non utilisé par la cible (`GEOM_PART_BSD`) | 9 007 128 o | 9 004 936 o | −2 192 o (−0,024 %) | propre, schéma GPT intact (`gpart show`), symboles `g_part_bsd` hors du lien |
+| 47 | 2026-12-12 | Chargeur de firmware noyau `firmware(9)` orphelin, aucun pilote compilé ne le sollicite (`device firmware`) | 9 004 936 o | 8 998 736 o | −6 200 o (−0,069 %) | propre, symboles `firmware_*` hors du lien, aucun `device` consommateur compilé |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -929,6 +930,35 @@ au diagnostic et à la récupération), `GEOM_LABEL` (alias `/dev/gpt/*`), ZFS, 
 bloc (`GEOM`) de base, ni le mécanisme de récupération. Le boot environment
 `avant-soustraction-disklabel-bsd` et le `GENERIC` packagé permettent le retour
 arrière.
+
+### Passe 47 — chargeur de firmware noyau `firmware(9)` orphelin (`device firmware`)
+
+Passe 47 : retrait de **`device firmware`** (héritée de `std.dev:63`,
+`# firmware assist module`), qui compile **`kern/subr_firmware.c`**
+(`optional firmware`, `conf/files:3942`). Ce fichier fournit l'API `firmware(9)` —
+`firmware_register` / `firmware_get` / `firmware_get_flags` / `firmware_put` /
+`firmware_unregister` — un chargeur qui copie dans le noyau une image binaire
+enregistrée par un module (`firmware_register`) ou préchargée par le loader
+(`FIRMWARE_PRELOAD`).
+
+**Aucun fichier compilé** n'appelle ces symboles sur la cible. Les appelants recensés
+dans `sys/` appartiennent tous à des pilotes **déjà retirés** des passes précédentes :
+NIC filaires/wifi (`ath`, `bwi`/`bwn`, `cxgb`/`cxgbe`, `ice`, `ipw`,
+`iwi`/`iwm`/`iwn`/`iwx`, `malo`, `mlx5`, `mwl`, `mxge`, `oce`, `ral`/`rtwn`, `wpi`,
+`otus`, `usb/wlan/*`), HBA SCSI/FC (`isp`, `ispfw`, `ocs_fc`), accélérateurs (`qat`,
+`qat_c2xxx`, `liquidio`) et pilotes de SoC (`tegra_xhci`, `bcm2835`, `imx6_sdma`). Le
+seul consommateur générique, `compat/linuxkpi/common/src/linux_firmware.c`, appartenait à
+`COMPAT_LINUXKPI` (retiré passe 40). Le `config -x` du noyau MIRAI ne contient plus aucun
+`device` porteur (`isp=0`, `iwm=0`, `mlx5=0`, `qat=0`…).
+
+Effet mesuré : **−6 200 o (−0,069 %)** (`text` −7 131 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, `vtnet0` conserve son adresse IPv4,
+11 points de montage ZFS, `firmware` absent de `config -x`, symboles `firmware_*` hors du
+noyau lié, 38 → 37 `device`). NE SONT PAS touchés : le chargement d'images par le loader
+(`kern/link_elf.c`, `MODULE_PNP_INFO`), les pilotes présents (dont le bloc virtio
+`vtrnd0`/`vtblk0`/`vtnet0` et `armv8crypto`), ZFS, la pile bloc, ni le mécanisme de
+récupération. Le boot environment `avant-soustraction-firmware` et le `GENERIC` packagé
+permettent le retour arrière.
 
 ### Éléments examinés mais non retenus
 
