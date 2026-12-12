@@ -126,7 +126,7 @@ mix test        # compilation (zéro avertissement) + tests
 
 Phase 0 close — socle de développement opérationnel (VM FreeBSD 15.1 aarch64,
 toolchains, `clean-baseline`). Phase 1 en cours — kernel `MIRAI` (socle de diagnostic et
-de mesure validé en boot réel : `DDB`, `DTrace`, `vmstat` ; cinquante-quatre passes
+de mesure validé en boot réel : `DDB`, `DTrace`, `vmstat` ; cinquante-cinq passes
 soustractives
 menées, boots propres : instrumentation (`USB_DEBUG`, `HID_DEBUG`), pilotes isolés
 (`em`, `axa`), 19 pilotes réseau filaire non-virtio, le support des plateformes SoC
@@ -140,9 +140,9 @@ virtualisation de la pile réseau (VIMAGE), l'IPC System V, les grappes RAID log
 noyau, la comptabilité de ressources des prisons, l'audit de sécurité, le cadre MAC,
 `procfs`, les fonctions UFS optionnelles, les framebuffers non utilisés, le framework
 `iflib` orphelin, le bus I2C embarqué, les modes d'amorçage alternatifs, le framework
-d'extensibilité TCP `TCP_HHOOK`, le support NUMA inerte, le vidage mémoire chiffré `EKCD`, la discipline PPS `PPS_SYNC`, les chaînes de messages d'erreur étendus, le cadre `stack(9)`, la limitation de débit TX TCP `RATELIMIT`, le contournement d'errata CPU Cavium ThunderX `THUNDERX_PASS_1_1_ERRATA`, la couche de compatibilité Linux orpheline `COMPAT_LINUXKPI`, le routage avancé inutilisé `ROUTE_MPATH`/`FIB_ALGO`, la décompression XZ orpheline `device xz`, l'extension temps-réel POSIX P1003.1B orpheline `_KPOSIX_PRIORITY_SCHEDULING`, la pseudo-interface réseau 802.1Q `device vlan`, le générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible `device armv8_rng`, le schéma de partitionnement hérité disklabel BSD `GEOM_PART_BSD`, le chargeur de firmware noyau `firmware(9)` orphelin `device firmware` puis le schéma de partitionnement MBR (DOS) orphelin `GEOM_PART_MBR` puis le cadre de pseudo-systèmes de fichiers orphelin depuis le retrait de `PROCFS` `PSEUDOFS` puis la pile IPv6 retirée au profit d'une cible IPv4 seule `INET6` puis le système de fichiers en mémoire non monté `TMPFS` puis la famille UFS/FFS non montée `FFS`/`SOFTUPDATES` puis le framework Flattened Device Tree inutilisé, la cible démarrant en ACPI `FDT` puis les frameworks de plateforme embarquée devenus orphelins après ce retrait `clk`/`phy`/`regulator`,
+d'extensibilité TCP `TCP_HHOOK`, le support NUMA inerte, le vidage mémoire chiffré `EKCD`, la discipline PPS `PPS_SYNC`, les chaînes de messages d'erreur étendus, le cadre `stack(9)`, la limitation de débit TX TCP `RATELIMIT`, le contournement d'errata CPU Cavium ThunderX `THUNDERX_PASS_1_1_ERRATA`, la couche de compatibilité Linux orpheline `COMPAT_LINUXKPI`, le routage avancé inutilisé `ROUTE_MPATH`/`FIB_ALGO`, la décompression XZ orpheline `device xz`, l'extension temps-réel POSIX P1003.1B orpheline `_KPOSIX_PRIORITY_SCHEDULING`, la pseudo-interface réseau 802.1Q `device vlan`, le générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible `device armv8_rng`, le schéma de partitionnement hérité disklabel BSD `GEOM_PART_BSD`, le chargeur de firmware noyau `firmware(9)` orphelin `device firmware` puis le schéma de partitionnement MBR (DOS) orphelin `GEOM_PART_MBR` puis le cadre de pseudo-systèmes de fichiers orphelin depuis le retrait de `PROCFS` `PSEUDOFS` puis la pile IPv6 retirée au profit d'une cible IPv4 seule `INET6` puis le système de fichiers en mémoire non monté `TMPFS` puis la famille UFS/FFS non montée `FFS`/`SOFTUPDATES` puis le framework Flattened Device Tree inutilisé, la cible démarrant en ACPI `FDT` puis les frameworks de plateforme embarquée devenus orphelins après ce retrait `clk`/`phy`/`regulator` puis les périphériques de plateforme virt déclarés mais non exercés `acpi_ged`/`armv8crypto`,
 noyau
-ramené de 18 590 360 à 7 824 696 o, soit −10 765 664 o / −57,9 %). Phase 2 avancée — orchestration
+ramené de 18 590 360 à 7 816 512 o, soit −10 773 848 o / −57,9 %). Phase 2 avancée — orchestration
 BEAM dans
 `runtime/beam/`, identités et permissions par service figées (ADR-0008). Voir
 [ARCHITECTURE.md](documentation/architecture/ARCHITECTURE.md) et

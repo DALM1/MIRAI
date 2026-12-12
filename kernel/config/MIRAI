@@ -1426,3 +1426,31 @@ nooptions	FDT
 nodevice	clk
 nodevice	phy
 nodevice	regulator
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 55 — 2026-12-12 : périphériques de plateforme virt
+# déclarés mais non exercés par la cible (nodevice acpi_ged, armv8crypto)
+# ---------------------------------------------------------------------------
+# `device acpi_ged` (hérité de `sys/arm64/conf/std.virt` ; `optional acpi_ged
+# acpi`, `conf/files:766`) compile le pilote ACPI *Generic Event Device* : il
+# n'installe qu'un gestionnaire d'événements ACPI (interruptions `_EVT` de la
+# plateforme). `device armv8crypto` (hérité de `sys/arm64/conf/std.dev` ;
+# `optional armv8crypto`, `conf/files.arm64:164-177`) compile l'accélérateur
+# cryptographique matériel ARMv8 (AES-CBC/XTS/GCM). Aucun des deux n'est exercé
+# par la cible : la VM n'émet aucun événement ACPI GED (le redémarrage passe par
+# PSCI, `psci0`) et aucun consommateur du cadre `crypto` n'est actif (ZFS non
+# chiffré, pas d'IPsec, pas de GELI).
+# Vérifié : leurs symboles (`acpi_ged_*`, `armv8_crypto_*`, `armv8_aes_*`) ne
+# sont référencés par aucun **autre** fichier compilé ; `armv8_crc32c` — qui
+# pourrait les lier — provient en réalité de `libkern/arm64/crc32c_armv8.S`
+# (`standard`), indépendant du `device armv8crypto`.
+# Le cadre `crypto` lui-même est CONSERVÉ (requis par ZFS) : seul l'accélérateur
+# matériel est retiré, le logiciel `cryptosoft` reste.
+# NE SONT PAS touchés : `acpi`, `pci`, GICv3, `gpio`, `pl011`/`uart`, `vt`,
+# `virtio*`/`vtnet`, `bpf` (requis DHCP), ZFS, la pile réseau ni le mécanisme de
+# récupération.
+# Repli : `bectl activate avant-soustraction-plateforme-virt`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nodevice	acpi_ged
+nodevice	armv8crypto

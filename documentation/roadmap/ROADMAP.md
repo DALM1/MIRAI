@@ -60,7 +60,7 @@ personnalisée sans toucher prématurément aux mécanismes critiques.
 
 Le socle est en place : sources `releng/15.1` dans `/usr/src`, `KERNCONF MIRAI` compilé
 et démarré de façon reproductible, outils de diagnostic préparés et validés en boot réel
-(`MIRAI_DEBUG`, `DDB`, DTrace, `diag`, crash dumps) et harnais de mesure (`measure`). Cinquante-quatre
+(`MIRAI_DEBUG`, `DDB`, DTrace, `diag`, crash dumps) et harnais de mesure (`measure`). Cinquante-cinq
 passes soustractives sont faites, boots propres — instrumentation (`USB_DEBUG`,
 `HID_DEBUG`), pilotes isolés (`em`, `axa`), 19 pilotes réseau filaire non-virtio
 (−1 733 240 o), le support des plateformes SoC (97 pilotes `device` + 19 `options SOC_*`,
@@ -107,10 +107,11 @@ fichiers orphelin depuis le retrait de `PROCFS` (`PSEUDOFS` ; −8 192 o), la pi
 IPv6 retirée au profit d'une cible IPv4 seule (`INET6` ; −381 528 o), le système
 de fichiers en mémoire non monté (`TMPFS` ; −83 104 o), la famille UFS/FFS non
 montée (`FFS`/`SOFTUPDATES` ; −371 936 o), le framework Flattened Device Tree
-inutilisé, la cible démarrant en ACPI (`FDT` ; −235 544 o) et les frameworks de
+inutilisé, la cible démarrant en ACPI (`FDT` ; −235 544 o), les frameworks de
 plateforme embarquée devenus orphelins après ce retrait (`clk`/`phy`/`regulator` ;
-−91 696 o) ; le
-noyau est passé de 18 590 360 à 7 824 696 o (−10 765 664 o, −57,9 %).
+−91 696 o) et les périphériques de plateforme virt déclarés mais non exercés
+(`acpi_ged`/`armv8crypto` ; −8 184 o) ; le
+noyau est passé de 18 590 360 à 7 816 512 o (−10 773 848 o, −57,9 %).
 La suite retire, mesurés, les éléments inutiles à la cible (voir `kernel/config/README.md`,
 « Passes soustractives »).
 

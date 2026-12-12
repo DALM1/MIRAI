@@ -257,6 +257,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 52 | 2026-12-12 | Système de fichiers UFS/FFS non monté par la cible (`FFS`, `SOFTUPDATES`) | 8 523 872 o | 8 151 936 o | −371 936 o (−4,363 %) | propre, ZFS `ONLINE`, `/boot/efi` monté, symboles `ffs_`/`ufs_` résiduels limités à `GEOM_LABEL` (23), 52 → 50 `options` |
 | 53 | 2026-12-12 | Framework Flattened Device Tree inutilisé, cible amorcée en ACPI (`FDT`) | 8 151 936 o | 7 916 392 o | −235 544 o (−2,889 %) | propre, précédent amont `LINT-ACPI`, `acpi0`/GICv3/PL011/PCI + virtio intacts, symboles `fdt`/`ofw` 592 → 56, `FDT` hors de la config effective |
 | 54 | 2026-12-12 | Frameworks de plateforme embarquée devenus orphelins après la passe 53 (`clk`, `phy`, `regulator`) | 7 916 392 o | 7 824 696 o | −91 696 o (−1,158 %) | propre, débloqué par la passe 53 (plus de consommateur FDT), `gpio` conservé (ACPI), `clk`/`phy`/`regulator` hors de la config effective, 0 symbole résiduel, 37 → 34 `device` |
+| 55 | 2026-12-12 | Périphériques de plateforme virt déclarés mais non exercés par la cible (`acpi_ged`, `armv8crypto`) | 7 824 696 o | 7 816 512 o | −8 184 o (−0,105 %) | propre, aucune interruption GED émise (reboot via PSCI), `crypto` conservé (ZFS), 0 symbole résiduel, `armv8_crc32c` provient de `libkern` (indépendant), 34 → 32 `device` |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1158,6 +1159,37 @@ monté, `vtnet0` IPv4 `10.0.2.15` intacte, 33 `options`). NE SONT PAS touchés :
 mécanisme de récupération. Le boot environment `avant-soustraction-clk-phy-regulator` et
 le `GENERIC` packagé permettent le retour arrière.
 
+### Passe 55 — périphériques de plateforme virt déclarés mais non exercés (`acpi_ged`, `armv8crypto`)
+
+Passe 55 : retrait de **`nodevice acpi_ged`** et **`nodevice armv8crypto`**, deux pilotes
+feuilles hérités des configurations de plateforme arm64 :
+
+- **`acpi_ged`** (`sys/arm64/conf/std.virt` ; `optional acpi_ged acpi`, `conf/files:766`)
+  — le *Generic Event Device* ACPI : il n'installe qu'un gestionnaire d'événements
+  (`_EVT`) pour la plateforme. La cible n'émet aucun événement GED ; le redémarrage passe
+  par **PSCI** (`psci0`), pas par GED.
+- **`armv8crypto`** (`sys/arm64/conf/std.dev` ; `optional armv8crypto`,
+  `conf/files.arm64:164-177`) — l'accélérateur cryptographique matériel ARMv8
+  (AES-CBC/XTS/GCM). Aucun consommateur du cadre `crypto` n'est actif sur la cible (ZFS
+  non chiffré, pas d'IPsec, pas de GELI).
+
+Vérification avant retrait : les symboles de ces deux pilotes (`acpi_ged_*`,
+`armv8_crypto_*`, `armv8_aes_*`) ne sont référencés par **aucun autre** fichier compilé
+(`grep -rln`) ; en particulier, le symbole `armv8_crc32c`, qui pourrait sembler lié à
+`armv8crypto`, provient en réalité de `libkern/arm64/crc32c_armv8.S` (`standard`) et est
+donc **indépendant** du `device armv8crypto`. Le cadre **`crypto` est conservé** (requis
+par ZFS, cf. « Éléments examinés mais non retenus ») : seul l'accélérateur matériel est
+retiré, le logiciel `cryptosoft` reste.
+
+Effet mesuré : **−8 184 o (−0,105 %)**, `acpi_ged` et `armv8crypto` absents de la config
+effective et **0 symbole résiduel**, nombre de `device` **34 → 32**. Boot propre
+(`uname -i` → `MIRAI`, 0 erreur au `dmesg`, `acpi0` + GICv3 attachés, `zpool` `ONLINE`,
+11 points de montage ZFS + `devfs`, `/boot/efi` monté, `vtnet0` IPv4 `10.0.2.15` intacte,
+33 `options`). NE SONT PAS touchés : `acpi`, `pci`, GICv3, `gpio`, `pl011`/`uart`, `vt`,
+`virtio*`/`vtnet`, `bpf` (requis DHCP), ZFS, la pile réseau ni le mécanisme de
+récupération. Le boot environment `avant-soustraction-plateforme-virt` et le `GENERIC`
+packagé permettent le retour arrière.
+
 ### Éléments examinés mais non retenus
 
 Certaines familles repérées comme candidates ont été **écartées** après vérification des
@@ -1206,11 +1238,15 @@ casserait soit le lien, soit une fonction nécessaire — elles **restent** donc
   fichiers compilés via `optional acpi` l'appellent — `acpi_perf.c`, `acpi_thermal.c`
   et `acpi_throttle.c` (l'interface `kern/cpufreq_if.m` est de plus `standard`). Retrait
   non propre sans patch amont : l'option reste.
-- **`uart_ns8250`** (console série 8250/16550) — examiné en 2026-12-12 (passe 45) : la
-  cible démarre en ACPI et utilise la console PL011 (`uart0`), mais le retrait casse le
-  **lien** : `sys/dev/uart/uart_cpu_fdt.c` (compilé, le framework `fdt` étant `standard`)
-  référence le symbole `uart_ns8250_class` (`uart_cpu_fdt.c:82`), déclaré par
-  `dev/uart/uart_dev_ns8250.c` (`optional uart uart_ns8250 | uart uart_snps`). Retrait
+- **`uart_ns8250`** (console série 8250/16550) — examiné en 2026-12-12 (passe 45), puis
+  ré-examiné en passe 55 : la cible démarre en ACPI et utilise la console PL011
+  (`uart0`), mais le retrait casse le **lien**. Le motif invoqué en passe 45
+  (`uart_cpu_fdt.c`, compilé parce que `fdt` était alors `standard`) **n'est plus exact**
+  depuis la passe 53 (retrait de `FDT`) : le fichier n'est plus compilé. Le blocage
+  subsiste toutefois via deux fichiers **toujours compilés** qui référencent
+  `uart_ns8250_class` (`dev/uart/uart_dev_ns8250.c`, `optional uart uart_ns8250`) :
+  `sys/dev/uart/uart_cpu_arm64.c:121` (`optional uart`, inconditionnel) et
+  `sys/dev/uart/uart_bus_pci.c:295/303` (`optional uart pci`, tous deux présents). Retrait
   non propre sans patch amont : le pilote reste.
 - **`efidev`** (périphérique EFi, `/dev/efi`) — examiné en 2026-12-12 (passe 45) : requis
   par `dev/efidev/efirt.c` (`efirt`), lui-même nécessaire au sous-système EFI RT
@@ -1224,6 +1260,11 @@ casserait soit le lien, soit une fonction nécessaire — elles **restent** donc
 - **`uinput`** (`dev/evdev/uinput.c`, `/dev/uinput`) — examiné en 2026-12-12 (passe 45) :
   feuille propre (aucun consommateur compilé), mais requise par l'environnement
   **Wayland** (injection d'événements d'entrée) et déclarée par `std.dev:74`. Conservé.
+- **`bpf`** (Berkeley Packet Filter) — examiné en 2026-12-12 (passe 55) : déclaré par
+  `sys/arm64/conf/std.dev` (`device bpf`), dont le commentaire amont rappelle qu'il est
+  **requis par le client DHCP**. La cible obtient son adresse par DHCP sur `vtnet0`
+  (`10.0.2.15`), le retrait casserait donc la configuration réseau au démarrage : il
+  reste.
 - **`NVME_USE_NVD`** et **`SCSI_DELAY`** (options vestigiales) — examinées en 2026-12-12
   (passe 45) : leurs seuls consommateurs compilés ont déjà été retirés —
   `dev/nvme/nvme_sysctl.c` (NVMe retiré en passe 8 ; `NVME_USE_NVD` → `opt_nvme.h`) et
