@@ -188,7 +188,9 @@ supprime pas une persistance hors du composant restauré.
   logiciel **pixman**)*
 - [x] Sélectionner et tester un compositor (**Sway / Wayfire** ; Hikari abandonné)
   *(fait : **Sway** 1.12 testé en backend headless)*
-- [ ] Première application Qt/QML
+- [x] Première application Qt/QML *(fait : console de télémétrie `mirai-dash`, Qt6 /
+  Qt Quick ; relevés partagés avec la barre d'état via `status.sh` ; saisie
+  (fcitx5) pilotable dans l'application ; `desktop/widgets/mirai-dash/`)*
 - [x] Définir les composants du shell *(fait : barre `waybar`, terminal `foot`, lanceur
   `fuzzel`, notifications `mako`, verrou `swaylock`, fond animé `mirai-wallpaper` ;
   `desktop/themes/mirai/` — ADR-0012)*

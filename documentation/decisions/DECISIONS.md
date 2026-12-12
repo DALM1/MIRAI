@@ -407,6 +407,42 @@ utilisateur ; cet ADR ne fige que le socle.
 
 ---
 
+## ADR-0014 — Première application Qt/QML : console de télémétrie `mirai-dash`
+
+- **Date** : 13 décembre 2026
+- **Statut** : accepté
+
+**Contexte.** La Phase 4 prévoit un shell en Qt/QML. Avant de s'engager sur l'ensemble du shell, il
+faut valider tôt la chaîne Qt6 dans la VM : empaquetage des modules Qt, rendu QML sous le backend
+**logiciel** (pixman, ADR-0009), intégration à la session Sway et à la méthode de saisie (ADR-0013).
+Il faut aussi une surface unique pour la télémétrie, aujourd'hui répartie dans la barre d'état.
+
+**Décision.** Construire `mirai-dash`, une **console de télémétrie** — première application Qt6 /
+Qt Quick du projet :
+
+- **Pile** : Qt6 `Quick` uniquement ; le front-end (`Main.qml`) est compilé en ressource par
+  `qt_add_qml_module` dans le module `MiraiDash` et chargé par `loadFromModule()`.
+- **Données** : un pont C++ (`Telemetry`) exécute le **même `status.sh` que la barre d'état** et en
+  lit le JSON — une seule source de vérité pour les deux surfaces, aucune sonde FreeBSD dupliquée.
+- **Saisie** : l'application expose les mêmes actions fcitx5 que le module IME de la barre
+  (clic gauche : basculer ; clic droit : moteur suivant).
+- **Compilation et déploiement** : le binaire est aarch64/FreeBSD, il est donc **compilé dans la
+  VM** (cmake + ninja) par [`build.sh`](desktop/widgets/mirai-dash/build.sh), poussé par
+  `mirai-dev.sh dash` (et par `gui`). Raccourci de session : `Mod4+Maj+d`.
+- **Thème** : palette et typographie du projet (Wired × NERV, ADR-0012).
+
+**Justification.** Valider Qt/QML dès maintenant élimine le principal risque de l'élément « shell
+Qt/QML » (modules manquants, rendu incompatible). Réutiliser `status.sh` évite de maintenir deux fois
+les mêmes sondes et garantit que la fenêtre et la barre restent cohérentes. Compiler dans la VM est
+imposé par l'architecture cible (binaire aarch64), comme pour `mirai-wallpaper` (ADR-0011).
+
+**Conséquences.** La VM de développement dépend désormais des paquets Qt6 (`qt6-base`,
+`qt6-declarative`, `qt6-tools`). Le rendu étant logiciel, l'application doit rester sobre (peu
+d'animations). Ce premier binaire C++/Qt fixe les conventions (structure `desktop/widgets/<nom>/`,
+`build.sh` in-VM, module QML) que reprendront les applications suivantes.
+
+---
+
 ## Différés (à traiter dans une phase ultérieure)
 
 - ~~**ADR à venir — Compositor Wayland.**~~ **Clos par l'ADR-0009 : Sway retenu.**

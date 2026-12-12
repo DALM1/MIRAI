@@ -149,9 +149,14 @@ Animations et GIFs, **jamais placés dans une zone de lecture ni de saisie** :
   vérification, rouge en échec).
 - **Notifications** — `mako` (bord orange, fond noir translucide), rendues possibles par le
   bus de session D-Bus créé dans `session-headless.sh` (`dbus-run-session`).
+- **Console de télémétrie** — `mirai-dash`, première application **Qt6 / Qt Quick** : une fenêtre
+  native qui reprend les relevés de la barre (noyau, environnement de démarrage, ZFS, modules,
+  réseau, saisie) et permet de changer de méthode de saisie. Ouvrir avec `Mod4+Maj+d`
+  (voir [desktop/widgets/mirai-dash](desktop/widgets/mirai-dash/)).
 
 Décisions associées : [ADR-0009](documentation/decisions/DECISIONS.md) (compositor),
-ADR-0011 (fond animé par client natif), ADR-0012 (identité visuelle et animations).
+ADR-0011 (fond animé par client natif), ADR-0012 (identité visuelle et animations),
+ADR-0014 (première application Qt/QML).
 
 ## Support multilingue (latin, cyrillique, japonais, chinois)
 

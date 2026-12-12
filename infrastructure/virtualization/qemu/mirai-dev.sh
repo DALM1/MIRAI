@@ -18,6 +18,7 @@
 #   mirai-dev.sh measure [label]   relève les mesures noyau reproductibles
 #   mirai-dev.sh gui               démarre la session Wayland et ouvre la session VNC
 #   mirai-dev.sh i18n              installe le support multilingue (polices + méthode de saisie)
+#   mirai-dev.sh dash              compile et installe la console de télémétrie Qt/QML
 #
 # Deux routines portent un nom emprunté à la culture populaire :
 #   * « faraday »  — le transfert : pousse le dépôt de l'hôte vers la VM.
@@ -74,6 +75,18 @@ require_vm() {
 		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 \
 		"$DEV_USER@localhost" true 2>/dev/null ||
 		err "VM injoignable ($DEV_USER@localhost:$SSH_PORT) — la démarrer : mirai-vm.sh run"
+}
+
+# The VM has no time source of its own, so its clock drifts from the host's.
+# A skewed clock also breaks the target-side builders: tar-restored files carry
+# host timestamps, which then look "in the future" to ninja (it loops forever
+# with "build.ninja still dirty"). Aligning the guest clock first avoids that.
+sync_clock() {
+	now="$(date -u +%Y%m%d%H%M.%S)"
+	ssh -i "$KEY" -p "$SSH_PORT" \
+		-o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		root@localhost "date -u $now >/dev/null 2>&1" || true
 }
 
 # "faraday" — push the repository from the host to the VM --------------------
@@ -223,6 +236,23 @@ cmd_i18n() {
 		root@localhost 'rm -rf /usr/local/etc/mirai/i18n && mkdir -p /usr/local/etc/mirai/i18n && tar -C /usr/local/etc/mirai/i18n -xf - && sh /usr/local/etc/mirai/i18n/setup-i18n.sh' | sed 's/^/    /'
 }
 
+# "dash" — telemetry console (first Qt6 / QML application) ------------------
+# Pushes desktop/widgets/mirai-dash/ into the VM and builds it there: the binary
+# is aarch64/FreeBSD and links against the VM's Qt6 packages, not the host's.
+# Installs /usr/local/bin/mirai-dash.
+cmd_dash() {
+	require_key
+	require_vm
+	dash_dir="$REPO/desktop/widgets/mirai-dash"
+	[ -f "$dash_dir/build.sh" ] || err "sources introuvables : $dash_dir/build.sh"
+	sync_clock
+	log "compilation de la console de télémétrie (mirai-dash)"
+	tar -C "$dash_dir" -cf - . | ssh -i "$KEY" -p "$SSH_PORT" \
+		-o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		root@localhost 'rm -rf /usr/local/etc/mirai/dash && mkdir -p /usr/local/etc/mirai/dash && tar -C /usr/local/etc/mirai/dash -xf - && sh /usr/local/etc/mirai/dash/build.sh' | sed 's/^/    /'
+}
+
 # "gui" — graphical Wayland session (headless + wayvnc) ---------------------
 # Pushes the VNC password (vnc-password.txt at the repository root) into the VM,
 # starts the session inside the VM (idempotent), then exposes it to the host:
@@ -271,6 +301,18 @@ cmd_gui() {
 	# so this runs before the session is (re)started below. Idempotent.
 	cmd_i18n
 
+	# Telemetry console (first Qt6 / QML application): pushed and built for the
+	# target, like the shell components above.
+	dash_dir="$REPO/desktop/widgets/mirai-dash"
+	if [ -d "$dash_dir" ] && [ -f "$dash_dir/build.sh" ]; then
+		sync_clock
+		log "compilation de la console de télémétrie (mirai-dash)"
+		tar -C "$dash_dir" -cf - . | ssh -i "$KEY" -p "$SSH_PORT" \
+			-o BatchMode=yes -o StrictHostKeyChecking=no \
+			-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+			root@localhost 'rm -rf /usr/local/etc/mirai/dash && mkdir -p /usr/local/etc/mirai/dash && tar -C /usr/local/etc/mirai/dash -xf - && sh /usr/local/etc/mirai/dash/build.sh' | sed 's/^/    /'
+	fi
+
 	log "démarrage de la session Wayland dans la VM"
 	ssh -i "$KEY" -p "$SSH_PORT" \
 		-o BatchMode=yes -o StrictHostKeyChecking=no \
@@ -302,7 +344,7 @@ cmd_gui() {
 }
 
 usage() {
-	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
@@ -317,6 +359,7 @@ diag) shift; cmd_diag "$@" ;;
 measure) shift; cmd_measure "$@" ;;
 gui) shift; cmd_gui "$@" ;;
 i18n) shift; cmd_i18n "$@" ;;
+dash) shift; cmd_dash "$@" ;;
 "" | -h | --help | help) usage ;;
 *) err "commande inconnue : $1 (voir --help)" ;;
 esac
