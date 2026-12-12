@@ -1337,3 +1337,29 @@ nooptions	INET6
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nooptions	TMPFS
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 52 — 2026-12-12 : système de fichiers UFS/FFS non monté par
+# la cible (nooptions FFS, nooptions SOFTUPDATES)
+# ---------------------------------------------------------------------------
+# `options FFS` (héritée de `std.arm64:25`, `# Berkeley Fast Filesystem`,
+# déclaration `conf/options:268` → `opt_dontuse.h`) et `options SOFTUPDATES`
+# (`std.arm64:26`, `conf/options:309` → `opt_ffs.h`) compilent la **famille
+# UFS/FFS** : `ufs/ffs/*.c` et `ufs/ufs/*.c` (tous `optional ffs`,
+# `conf/files:5297-5317`), soit le système de fichiers historique de FreeBSD et
+# ses mises à jour logicielles (`softdep`). Vérifié (boot réel, `releng/15.1`) :
+# **aucun UFS/FFS n'est monté** (`mount | grep -ci ufs` = 0) ; la racine est
+# **ZFS**, `/boot/efi` est `MSDOSFS`, la swap est un `device` brut — `/etc/fstab`
+# ne mentionne aucun volume UFS. Les seules mentions de `ffs_`/`ufs_` hors de la
+# famille (`kern/vfs_bio.c`, `kern/vfs_subr.c`, `kern/vfs_cache.c`,
+# `kern/subr_witness.c`, `kern/uipc_mqueue.c`…) sont des **commentaires** ;
+# `kern/vfs_mountroot.c` ne référence pas `FFS`.
+# Restent compilés via `GEOM_LABEL` (`optional ffs | geom_label`) : `ffs_subr.c`
+# et `ffs_tables.c` (lecture d'étiquettes), qui n'incluent pas `opt_ffs.h`.
+# NE SONT PAS touchés : ZFS (racine), `MSDOSFS` (`/boot/efi`), `GEOM_LABEL`,
+# `devfs`, ni le mécanisme de récupération (boot environment + `GENERIC`
+# packagé). Repli : `bectl activate avant-soustraction-ffs`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	SOFTUPDATES
+nooptions	FFS

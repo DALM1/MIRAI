@@ -60,7 +60,7 @@ personnalisée sans toucher prématurément aux mécanismes critiques.
 
 Le socle est en place : sources `releng/15.1` dans `/usr/src`, `KERNCONF MIRAI` compilé
 et démarré de façon reproductible, outils de diagnostic préparés et validés en boot réel
-(`MIRAI_DEBUG`, `DDB`, DTrace, `diag`, crash dumps) et harnais de mesure (`measure`). Cinquante et une
+(`MIRAI_DEBUG`, `DDB`, DTrace, `diag`, crash dumps) et harnais de mesure (`measure`). Cinquante-deux
 passes soustractives sont faites, boots propres — instrumentation (`USB_DEBUG`,
 `HID_DEBUG`), pilotes isolés (`em`, `axa`), 19 pilotes réseau filaire non-virtio
 (−1 733 240 o), le support des plateformes SoC (97 pilotes `device` + 19 `options SOC_*`,
@@ -104,9 +104,10 @@ disklabel BSD (`GEOM_PART_BSD` ; −2 192 o), le chargeur de firmware noyau
 `firmware(9)` orphelin (`device firmware` ; −6 200 o) et le schéma de partitionnement
 MBR (DOS) orphelin (`GEOM_PART_MBR` ; −2 040 o), le cadre de pseudo-systèmes de
 fichiers orphelin depuis le retrait de `PROCFS` (`PSEUDOFS` ; −8 192 o), la pile
-IPv6 retirée au profit d'une cible IPv4 seule (`INET6` ; −381 528 o) et le système
-de fichiers en mémoire non monté (`TMPFS` ; −83 104 o) ; le
-noyau est passé de 18 590 360 à 8 523 872 o (−10 066 488 o, −54,1 %).
+IPv6 retirée au profit d'une cible IPv4 seule (`INET6` ; −381 528 o), le système
+de fichiers en mémoire non monté (`TMPFS` ; −83 104 o) et la famille UFS/FFS non
+montée (`FFS`/`SOFTUPDATES` ; −371 936 o) ; le
+noyau est passé de 18 590 360 à 8 151 936 o (−10 438 424 o, −56,1 %).
 La suite retire, mesurés, les éléments inutiles à la cible (voir `kernel/config/README.md`,
 « Passes soustractives »).
 

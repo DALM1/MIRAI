@@ -254,6 +254,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 49 | 2026-12-12 | Cadre de pseudo-systèmes de fichiers orphelin depuis le retrait de `PROCFS` (`PSEUDOFS`) | 8 996 696 o | 8 988 504 o | −8 192 o (−0,091 %) | propre, `devfs`/ZFS/MSDOSFS intacts, `pseudofsmodule` hors du lien |
 | 50 | 2026-12-12 | Pile IPv6 retirée, cible IPv4 seule (`INET6`) | 8 988 504 o | 8 606 976 o | −381 528 o (−4,245 %) | propre, IPv4 `vtnet0` intacte, symboles `ip6_`/`in6_`/`nd6_` hors du lien, plus aucune adresse IPv6 |
 | 51 | 2026-12-12 | Système de fichiers en mémoire non monté par la cible (`TMPFS`) | 8 606 976 o | 8 523 872 o | −83 104 o (−0,966 %) | propre, aucun `tmpfs` monté, ZFS/`devfs`/`MSDOSFS` intacts, symboles `tmpfs` hors du lien |
+| 52 | 2026-12-12 | Système de fichiers UFS/FFS non monté par la cible (`FFS`, `SOFTUPDATES`) | 8 523 872 o | 8 151 936 o | −371 936 o (−4,363 %) | propre, ZFS `ONLINE`, `/boot/efi` monté, symboles `ffs_`/`ufs_` résiduels limités à `GEOM_LABEL` (23), 52 → 50 `options` |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -1068,6 +1069,31 @@ Effet mesuré : **−83 104 o (−0,966 %)** (`text` −44 889 o). Boot propre (
 `MSDOSFS` (`/boot/efi`), `md`/`mdctl` (mécanisme de récupération), ni le VFS de base. Le
 boot environment `avant-soustraction-tmpfs` et le `GENERIC` packagé permettent le retour
 arrière.
+
+### Passe 52 — système de fichiers UFS/FFS non monté (`FFS`, `SOFTUPDATES`)
+
+Passe 52 : retrait de **`options FFS`** (héritée de `std.arm64:25`, `# Berkeley Fast
+Filesystem`, déclaration `conf/options:268` → `opt_dontuse.h`) et de **`options
+SOFTUPDATES`** (`std.arm64:26`, `conf/options:309` → `opt_ffs.h`), qui compilent la
+**famille UFS/FFS** : `ufs/ffs/*.c` et `ufs/ufs/*.c` (tous `optional ffs`,
+`conf/files:5297-5317`) — le système de fichiers historique de FreeBSD et ses mises à
+jour logicielles (`softdep`).
+
+Vérifié avant retrait : **aucun UFS/FFS n'est monté** (`mount | grep -ci ufs` = 0) ; la
+racine est **ZFS**, `/boot/efi` est `MSDOSFS` et la swap est un `device` brut —
+`/etc/fstab` ne mentionne aucun volume UFS. Les seules mentions de `ffs_`/`ufs_` hors de
+la famille (`kern/vfs_bio.c`, `kern/vfs_subr.c`, `kern/vfs_cache.c`,
+`kern/subr_witness.c`, `kern/uipc_mqueue.c`…) sont des **commentaires** ;
+`kern/vfs_mountroot.c` ne référence pas `FFS`. Restent compilés via `GEOM_LABEL`
+(`optional ffs | geom_label`) : `ffs_subr.c` et `ffs_tables.c` (lecture d'étiquettes), qui
+n'incluent pas `opt_ffs.h` — d'où 23 symboles `ffs_`/`ufs_` résiduels dans le noyau lié.
+
+Effet mesuré : **−371 936 o (−4,363 %)** (`text` −316 402 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `zpool` `ONLINE`, 11 points de montage ZFS + `devfs`,
+`/boot/efi` monté, 50 `options`). NE SONT PAS touchés : ZFS (racine), `MSDOSFS`
+(`/boot/efi`), `GEOM_LABEL`, `devfs`, ni le mécanisme de récupération (boot environment +
+`GENERIC` packagé). Le boot environment `avant-soustraction-ffs` et le `GENERIC` packagé
+permettent le retour arrière.
 
 ### Éléments examinés mais non retenus
 
