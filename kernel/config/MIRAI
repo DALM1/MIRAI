@@ -1230,3 +1230,33 @@ nooptions	GEOM_PART_BSD
 # Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
 # « Mesures de référence » de kernel/config/README.md.
 nodevice	firmware
+
+# ---------------------------------------------------------------------------
+# Passe soustractive 48 — 2026-12-12 : schéma de partitionnement MBR (DOS)
+# devenu orphelin sur la cible (nooptions GEOM_PART_MBR)
+# ---------------------------------------------------------------------------
+# `options GEOM_PART_MBR` (héritée de `DEFAULTS:12`, déclaration
+# `conf/options:133` → `opt_geom.h`) compile le **schéma de partitionnement MBR**
+# (`geom/part/g_part_mbr.c`, `optional geom_part_mbr`, `conf/files:3744`) : la
+# table de partitions héritée des PC (DOS/Windows), encore lue sur les supports
+# amovibles. La passe 46 l'avait **conservée** pour la lecture de telles clés ;
+# depuis, les passes de retrait du stockage amovible (`cd` optique, `umass` USB)
+# et du stockage NVMe ont réduit la cible à son **unique** disque virtio-blk
+# `vtblk0`, partitionné en **GPT** (`gpart show` : `efi`, `freebsd-swap`,
+# `freebsd-zfs`). Aucun support au format DOS ne peut plus être présenté :
+# `GEOM_PART_MBR` est désormais **orphelin**.
+# Vérifié (`releng/15.1`) : le seul fichier qui mentionne le symbole
+# `GEOM_PART_MBR` est `g_part_mbr.c` lui-même ; le schéma **s'auto-enregistre**
+# (`G_PART_SCHEME_DECLARE(g_part_mbr)` → `g_part_register`), il n'existe donc
+# **aucun appel direct** à ses symboles. Les occurrences de `G_PART_ALIAS_MBR`
+# (`g_part.h:79` valeur d'énumération, `g_part.c:109` table d'alias,
+# `g_part_gpt.c:277` table interne de GPT) sont **indépendantes** du schéma
+# compilé. `GEOM_PART_EBR` (chaînes étendues) n'est ni dans `DEFAULTS` ni dans la
+# configuration : `g_part_ebr.c` n'est pas compilé.
+# NE SONT PAS touchés : `GEOM_PART_GPT` (le découpage réel de la cible),
+# `GEOM_LABEL` (alias `/dev/gpt/*`), ZFS, la pile bloc (`GEOM`) de base, la
+# récupération via `md`/`loop` (images disque GPT ou fichiers bruts), ni le
+# chargeur. Repli : `bectl activate avant-soustraction-mbr`.
+# Impact mesuré (boot réel en VM, `mirai-dev.sh measure`) : voir
+# « Mesures de référence » de kernel/config/README.md.
+nooptions	GEOM_PART_MBR

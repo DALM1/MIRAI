@@ -250,6 +250,7 @@ par un boot réel (`mirai-dev.sh measure avant-… / apres-…`).
 | 45 | 2026-12-12 | Générateur aléatoire matériel Armv8.5 RNDR non exposé par la cible (`device armv8_rng`) | 9 008 016 o | 9 007 128 o | −888 o (−0,010 %) | propre, pilote absent du lien (`random_armv8_rndr`/`rndr_mod`), aléa intact (`vtrnd0` + `trng_smccc`) |
 | 46 | 2026-12-12 | Schéma de partitionnement hérité « disklabel BSD » non utilisé par la cible (`GEOM_PART_BSD`) | 9 007 128 o | 9 004 936 o | −2 192 o (−0,024 %) | propre, schéma GPT intact (`gpart show`), symboles `g_part_bsd` hors du lien |
 | 47 | 2026-12-12 | Chargeur de firmware noyau `firmware(9)` orphelin, aucun pilote compilé ne le sollicite (`device firmware`) | 9 004 936 o | 8 998 736 o | −6 200 o (−0,069 %) | propre, symboles `firmware_*` hors du lien, aucun `device` consommateur compilé |
+| 48 | 2026-12-12 | Schéma de partitionnement MBR (DOS) orphelin, plus aucun support amovible sur la cible (`GEOM_PART_MBR`) | 8 998 736 o | 8 996 696 o | −2 040 o (−0,023 %) | propre, GPT intact (`gpart show`), symboles `g_part_mbr` hors du lien |
 
 Passe 1 : `USB_DEBUG` n'est qu'une instrumentation du sous-système USB (aucun effet
 fonctionnel). Après retrait, l'énumération USB reste nominale (contrôleur `xhci0`,
@@ -959,6 +960,37 @@ noyau lié, 38 → 37 `device`). NE SONT PAS touchés : le chargement d'images p
 `vtrnd0`/`vtblk0`/`vtnet0` et `armv8crypto`), ZFS, la pile bloc, ni le mécanisme de
 récupération. Le boot environment `avant-soustraction-firmware` et le `GENERIC` packagé
 permettent le retour arrière.
+
+### Passe 48 — schéma de partitionnement MBR (DOS) orphelin (`GEOM_PART_MBR`)
+
+Passe 48 : retrait de **`options GEOM_PART_MBR`** (héritée de `arm64/conf/DEFAULTS:12`,
+déclaration `conf/options:133` → `opt_geom.h`), qui compile le **schéma de
+partitionnement MBR** (`geom/part/g_part_mbr.c`, `optional geom_part_mbr`,
+`conf/files:3744`) — la table de partitions héritée des PC (DOS/Windows).
+
+La passe 46 l'avait **conservée** pour la lecture de supports amovibles au format DOS.
+Depuis, les passes de retrait du stockage amovible (`cd` optique, `umass` USB) et du
+stockage NVMe ont réduit la cible à son **unique** disque virtio-blk `vtblk0`,
+partitionné en **GPT** (`gpart show` : `efi`, `freebsd-swap`, `freebsd-zfs`). Aucun
+support au format DOS ne peut plus être présenté : `GEOM_PART_MBR` est désormais
+**orphelin**.
+
+Vérifié (`releng/15.1`) : le seul fichier qui mentionne le symbole `GEOM_PART_MBR` est
+`g_part_mbr.c` lui-même ; le schéma **s'auto-enregistre**
+(`G_PART_SCHEME_DECLARE(g_part_mbr)` → `g_part_register`), il n'existe donc **aucun appel
+direct** à ses symboles. Les occurrences de `G_PART_ALIAS_MBR` (`g_part.h:79` valeur
+d'énumération, `g_part.c:109` table d'alias, `g_part_gpt.c:277` table interne de GPT) sont
+**indépendantes** du schéma compilé. `GEOM_PART_EBR` (chaînes étendues) n'est ni dans
+`DEFAULTS` ni dans la configuration : `g_part_ebr.c` n'est pas compilé.
+
+Effet mesuré : **−2 040 o (−0,023 %)** (`text` −2 798 o). Boot propre (`uname -i` →
+`MIRAI`, 0 erreur au `dmesg`, `vtnet0`/`lo0`, `vtnet0` conserve son adresse IPv4,
+11 points de montage ZFS, `GEOM_PART_MBR` absent de `config -x`, symboles `g_part_mbr`
+hors du noyau lié, 56 → 55 `options`, `gpart show` toujours fonctionnel — schéma `GPT`).
+NE SONT PAS touchés : `GEOM_PART_GPT` (le découpage réel de la cible), `GEOM_LABEL` (alias
+`/dev/gpt/*`), ZFS, la pile bloc (`GEOM`) de base, la récupération via `md`/`loop`, ni le
+chargeur. Le boot environment `avant-soustraction-mbr` et le `GENERIC` packagé permettent
+le retour arrière.
 
 ### Éléments examinés mais non retenus
 
