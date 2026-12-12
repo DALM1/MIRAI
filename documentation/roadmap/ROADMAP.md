@@ -55,7 +55,7 @@ personnalisée sans toucher prématurément aux mécanismes critiques.
 - [x] Harnais de mesure reproductible du noyau (`measure`, `tools/kernel-measure.sh`)
 - [x] Valider en boot réel les outils de diagnostic et de debugging (DDB, KDB, dtrace)
 - [x] Étudier les modules loadables *(fait : `documentation/kernel/modules.md`)*
-- [ ] Étudier scheduler, gestion mémoire, réseau
+- [ ] Étudier scheduler, gestion mémoire, réseau *(scheduler : fait — `documentation/kernel/scheduler.md` ; mémoire et réseau à venir)*
 - [ ] Documenter chaque écart à `GENERIC` avec impact mesuré
 
 Le socle est en place : sources `releng/15.1` dans `/usr/src`, `KERNCONF MIRAI` compilé
